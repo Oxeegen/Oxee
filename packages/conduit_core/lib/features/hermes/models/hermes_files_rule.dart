@@ -15,7 +15,7 @@ const String kHermesFilesOnlyInHermesChatsMessage =
 /// What the user is told when files prepared for Hermes go to another model
 /// ([HermesFilesRefusal.notAHermesModel]).
 const String kHermesFilesOnlyForHermesModelsMessage =
-    'Files added for Hermes go only to Hermes. Choose a Hermes model, or '
+    'Files added for Oxee Hermes go only to Oxee Hermes. Choose an Oxee Hermes model, or '
     'remove them.';
 
 /// Whether a message to a Hermes model may carry files in the chat
