@@ -7,16 +7,17 @@
 const Map<String, String> protocolGoldens = <String, String>{
   'handshakeRequest': r'''
 {
-  "protocolVersion": "1.77.0",
+  "protocolVersion": "1.127.0",
   "clientName": "conduit-desktop-ui",
   "clientVersion": "0.1.0",
   "windowKind": "main",
-  "locale": "zh-Hant"
+  "locale": "zh-Hant",
+  "timeZone": "America/Argentina/Buenos_Aires"
 }''',
 
   'handshakeResponse': r'''
 {
-  "protocolVersion": "1.77.0",
+  "protocolVersion": "1.127.0",
   "daemonVersion": "0.1.0",
   "sessionId": "0f9d1c2e-4b6a-4d8f-9a1b-2c3d4e5f6071",
   "capabilities": {
@@ -28,6 +29,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -38,6 +41,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -51,7 +55,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "branchNavigation": true,
     "messageRating": false,
     "tags": true,
-    "bulkSelection": false
+    "bulkSelection": false,
+    "notOffered": []
   },
   "paths": {
     "userData": "/home/u/.config/Conduit",
@@ -74,6 +79,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": false,
   "automations": false,
   "scheduledTasks": false,
+  "adminPanel": false,
+  "adminGroups": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -84,6 +91,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "webhooks": false,
   "memories": false,
   "codeInterpreter": false,
+  "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
   "directConnections": false,
@@ -97,7 +105,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "branchNavigation": false,
   "messageRating": false,
   "tags": false,
-  "bulkSelection": false
+  "bulkSelection": false,
+  "notOffered": []
 }''',
 
   'capabilitiesOpenWebUi': r'''
@@ -110,6 +119,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": true,
   "automations": true,
   "scheduledTasks": true,
+  "adminPanel": true,
+  "adminGroups": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": true,
@@ -120,6 +131,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "webhooks": false,
   "memories": true,
   "codeInterpreter": false,
+  "codeExecution": true,
   "imageGeneration": true,
   "webSearch": true,
   "directConnections": false,
@@ -133,7 +145,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "branchNavigation": false,
   "messageRating": false,
   "tags": false,
-  "bulkSelection": true
+  "bulkSelection": true,
+  "notOffered": []
 }''',
 
   'capabilitiesHermesOnly': r'''
@@ -146,6 +159,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "calendar": false,
   "automations": false,
   "scheduledTasks": false,
+  "adminPanel": false,
+  "adminGroups": false,
   "hermesOnly": true,
   "workspaceModels": false,
   "workspaceKnowledge": false,
@@ -156,6 +171,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "webhooks": false,
   "memories": false,
   "codeInterpreter": false,
+  "codeExecution": false,
   "imageGeneration": false,
   "webSearch": false,
   "directConnections": false,
@@ -169,7 +185,53 @@ const Map<String, String> protocolGoldens = <String, String>{
   "branchNavigation": false,
   "messageRating": false,
   "tags": false,
-  "bulkSelection": false
+  "bulkSelection": false,
+  "notOffered": []
+}''',
+
+  'capabilitiesSharedContainer': r'''
+{
+  "workspace": false,
+  "notes": true,
+  "channels": false,
+  "hermes": false,
+  "terminal": false,
+  "calendar": false,
+  "automations": false,
+  "scheduledTasks": false,
+  "adminPanel": false,
+  "adminGroups": false,
+  "hermesOnly": false,
+  "workspaceModels": false,
+  "workspaceKnowledge": false,
+  "workspacePrompts": false,
+  "workspaceTools": false,
+  "workspaceSkills": false,
+  "folders": false,
+  "webhooks": false,
+  "memories": false,
+  "codeInterpreter": false,
+  "codeExecution": false,
+  "imageGeneration": false,
+  "webSearch": false,
+  "directConnections": false,
+  "mcp": false,
+  "serverStt": false,
+  "onDeviceStt": false,
+  "serverTts": false,
+  "deviceTts": false,
+  "appleOnDeviceModels": false,
+  "applePcc": false,
+  "branchNavigation": false,
+  "messageRating": false,
+  "tags": false,
+  "bulkSelection": false,
+  "notOffered": [
+    "speech",
+    "calls",
+    "apple",
+    "location"
+  ]
 }''',
 
   'rpcErrorMinimal': r'''
@@ -653,6 +715,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canRenewProxy": false
 }''',
 
+  'authSnapshotSignedOutNotice': r'''
+{
+  "phase": "unauthenticated",
+  "isAuthenticated": false,
+  "isLoading": false,
+  "hasToken": false,
+  "errorArgs": {},
+  "isReviewerMode": false,
+  "canRenewProxy": false,
+  "notice": "twoStepCodesNotShown"
+}''',
+
   'authSnapshotSignedIn': r'''
 {
   "phase": "authenticated",
@@ -894,7 +968,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "local:hermes_7c1f",
   "text": "Use the smaller dataset",
   "mentions": [],
-  "steer": false
+  "steer": false,
+  "redirect": false
+}''',
+
+  'steerTurnRedirect': r'''
+{
+  "chatId": "local:hermes_7c1f",
+  "text": "Plan two days instead of three",
+  "mentions": [],
+  "steer": true,
+  "redirect": true
 }''',
 
   'steerResult': r'''
@@ -966,6 +1050,12 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markdown": "The outbox"
     }
   ],
+  "artifacts": [
+    {
+      "kind": "svg",
+      "content": "<svg></svg>"
+    }
+  ],
   "tasks": [
     {
       "id": "1",
@@ -973,6 +1063,12 @@ const Map<String, String> protocolGoldens = <String, String>{
       "status": "pending"
     }
   ]
+}''',
+
+  'artifactDto': r'''
+{
+  "kind": "html",
+  "content": "<!DOCTYPE html><p>Tide chart</p>"
 }''',
 
   'turnFinished': r'''
@@ -1006,6 +1102,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   'stopTurn': r'''
 {
   "chatId": "chat-7c1f0b2a"
+}''',
+
+  'stopTurnAnswer': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-assistant-2"
 }''',
 
   'toolSummary': r'''
@@ -2975,6 +3077,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "local:hermes_s1",
   "title": "Plan the trip",
   "preview": "Where to?",
+  "listTitle": "Plan the trip",
   "updatedAtMs": 1767225600000,
   "pinned": true,
   "archived": false,
@@ -3063,6 +3166,159 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "s1",
   "pinned": false,
   "hidden": true
+}''',
+
+  'hermesSessionUnread': r'''
+{
+  "id": "s6",
+  "chatId": "local:hermes_s6",
+  "title": "Ferry times",
+  "pinned": false,
+  "archived": false,
+  "hidden": false,
+  "running": false,
+  "unread": true
+}''',
+
+  'hermesSessionUpdateRead': r'''
+{
+  "id": "s6",
+  "unread": false
+}''',
+
+  'hermesSessionSearch': r'''
+{
+  "query": "ferry",
+  "limit": 20,
+  "matchTitles": false
+}''',
+
+  'hermesSessionSearchResults': r'''
+{
+  "hits": [
+    {
+      "sessionId": "s6",
+      "chatId": "local:hermes_s6",
+      "title": "Ferry times",
+      "snippet": "the >>>ferry<<< leaves at nine",
+      "updatedAtMs": 1767225600000,
+      "archived": false
+    }
+  ],
+  "offered": true
+}''',
+
+  'hermesSessionSearchUnavailable': r'''
+{
+  "hits": [],
+  "offered": false
+}''',
+
+  'hermesSessionSearchTitles': r'''
+{
+  "query": "ferry",
+  "limit": 20,
+  "matchTitles": true
+}''',
+
+  'hermesSessionSearchTitlesOnly': r'''
+{
+  "hits": [
+    {
+      "sessionId": "s6",
+      "chatId": "local:hermes_s6",
+      "title": "Ferry times",
+      "archived": true
+    }
+  ],
+  "offered": false,
+  "titlesOnly": "unreachable"
+}''',
+
+  'hermesSessionSearchHitDto': r'''
+{
+  "sessionId": "s7",
+  "chatId": "local:hermes_s7",
+  "title": "",
+  "archived": false
+}''',
+
+  'hermesCheckpointDto': r'''
+{
+  "hash": "a1b2c3d4e5f6",
+  "message": ""
+}''',
+
+  'hermesCheckpointList': r'''
+{
+  "enabled": true,
+  "checkpoints": [
+    {
+      "hash": "b2c3d4e5f6a7",
+      "takenAtMs": 1767225600000,
+      "message": "before patch notes.md"
+    }
+  ]
+}''',
+
+  'hermesCheckpointsOff': r'''
+{
+  "enabled": false,
+  "checkpoints": []
+}''',
+
+  'hermesCheckpointRef': r'''
+{
+  "chatId": "local:hermes_s6",
+  "hash": "b2c3d4e5f6a7",
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesCheckpointsQuery': r'''
+{
+  "chatId": "local:hermes_s6",
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesCheckpointDiff': r'''
+{
+  "stat": " notes.md | 2 +-",
+  "diff": "+++ b/notes.md",
+  "files": [
+    "notes.md"
+  ]
+}''',
+
+  'hermesCheckpointRestored': r'''
+{
+  "success": true,
+  "restoredFiles": [
+    "notes.md"
+  ],
+  "skippedUserEdits": [
+    "draft.txt"
+  ],
+  "historyRemoved": 2,
+  "refreshed": true
+}''',
+
+  'hermesCheckpointRestoredStale': r'''
+{
+  "success": true,
+  "restoredFiles": [],
+  "skippedUserEdits": [],
+  "historyRemoved": 2,
+  "refreshed": false
+}''',
+
+  'hermesCheckpointRefused': r'''
+{
+  "success": false,
+  "error": "checkpoint not found",
+  "restoredFiles": [],
+  "skippedUserEdits": [],
+  "historyRemoved": 0,
+  "refreshed": true
 }''',
 
   'hermesContinue': r'''
@@ -3622,10 +3878,506 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "commands": [
     {
+      "name": "bg",
+      "description": "Run a prompt in the background",
+      "skill": false,
+      "action": "background",
+      "argumentMode": "text",
+      "aliases": [
+        "background"
+      ]
+    },
+    {
       "name": "packing-list",
-      "description": "Packs a bag"
+      "description": "Packs a bag",
+      "skill": true,
+      "aliases": []
     }
   ]
+}''',
+
+  'hermesCommandDto': r'''
+{
+  "name": "status",
+  "skill": false,
+  "aliases": []
+}''',
+
+  'hermesCompleteRequest': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "text": "@file:src/ma"
+}''',
+
+  'hermesCompleteRequestNew': r'''
+{
+  "text": "/rollback "
+}''',
+
+  'hermesCompletions': r'''
+{
+  "items": [
+    {
+      "text": "@file:src/main.py",
+      "display": "main.py",
+      "meta": ""
+    },
+    {
+      "text": "@folder:src/models/",
+      "display": "models/",
+      "meta": "dir"
+    }
+  ]
+}''',
+
+  'hermesCompletionDto': r'''
+{
+  "text": "@diff",
+  "display": "@diff",
+  "meta": "git diff"
+}''',
+
+  'hermesCompletionsSlash': r'''
+{
+  "items": [
+    {
+      "text": "list",
+      "display": "list",
+      "meta": "Checkpoints"
+    }
+  ],
+  "replaceFrom": 10
+}''',
+
+  'hermesApprovalMode': r'''
+{
+  "available": true,
+  "mode": "smart"
+}''',
+
+  'hermesApprovalModeUnavailable': r'''
+{
+  "available": false
+}''',
+
+  'hermesApprovalModeSet': r'''
+{
+  "mode": "manual",
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesSettingsDto': r'''
+{
+  "available": true,
+  "settings": [
+    {
+      "key": "timezone",
+      "value": {
+        "text": "Europe/Lisbon",
+        "unreadable": false
+      },
+      "choices": [
+        "",
+        "Asia/Tokyo",
+        "Europe/Lisbon"
+      ]
+    },
+    {
+      "key": "approvals.timeout",
+      "value": {
+        "unreadable": true,
+        "fingerprint": "3f1c9a0b7d2e4f65"
+      },
+      "choices": []
+    },
+    {
+      "key": "command_allowlist",
+      "value": {
+        "items": [
+          "ls",
+          "git status"
+        ],
+        "unreadable": false
+      },
+      "choices": []
+    }
+  ]
+}''',
+
+  'hermesSettingsUnavailable': r'''
+{
+  "available": false,
+  "settings": []
+}''',
+
+  'hermesSettingDto': r'''
+{
+  "key": "checkpoints.enabled",
+  "value": {
+    "flag": true,
+    "unreadable": false
+  },
+  "choices": []
+}''',
+
+  'hermesSettingValueDto': r'''
+{
+  "number": 300,
+  "unreadable": false
+}''',
+
+  'hermesSettingSet': r'''
+{
+  "key": "approvals.mode",
+  "value": {
+    "text": "off",
+    "unreadable": false
+  },
+  "seen": {
+    "text": "smart",
+    "unreadable": false
+  },
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesSettingChange': r'''
+{
+  "outcome": "refused",
+  "reason": "notStored",
+  "setting": {
+    "key": "approvals.mode",
+    "value": {
+      "text": "smart",
+      "unreadable": false
+    },
+    "choices": [
+      "manual",
+      "smart",
+      "off"
+    ]
+  }
+}''',
+
+  'hermesSettingChangeUnverified': r'''
+{
+  "outcome": "unknown",
+  "reason": "unverified"
+}''',
+
+  'hermesGatewayModelDto': r'''
+{
+  "available": true,
+  "current": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "options": [
+    {
+      "choice": {
+        "provider": "custom",
+        "model": "demo-model"
+      },
+      "name": "Demo Model",
+      "providerName": "Demo Lab",
+      "fast": false
+    },
+    {
+      "choice": {
+        "provider": "custom",
+        "model": "demo-fast"
+      },
+      "name": "demo-fast",
+      "providerName": "Demo Lab",
+      "reasoning": true,
+      "fast": true
+    }
+  ],
+  "detectedContextLength": 131072
+}''',
+
+  'hermesGatewayModelUnavailable': r'''
+{
+  "available": false,
+  "options": []
+}''',
+
+  'hermesGatewayModelChoiceDto': r'''
+{
+  "provider": "openrouter",
+  "model": "vendor/demo-model"
+}''',
+
+  'hermesGatewayModelOptionDto': r'''
+{
+  "choice": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "name": "Demo Model",
+  "providerName": "custom",
+  "reasoning": false,
+  "fast": false
+}''',
+
+  'hermesGatewayModelSet': r'''
+{
+  "choice": {
+    "provider": "custom",
+    "model": "demo-fast"
+  },
+  "seen": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "confirmed": true,
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesGatewayModelChange': r'''
+{
+  "outcome": "made",
+  "current": {
+    "provider": "nous",
+    "model": "demo-model"
+  },
+  "staleTasks": [
+    "vision"
+  ],
+  "routedTools": [
+    "web"
+  ],
+  "notice": "A larger window costs more."
+}''',
+
+  'hermesGatewayModelChangeConfirm': r'''
+{
+  "outcome": "confirm",
+  "current": {
+    "provider": "custom",
+    "model": "demo-model"
+  },
+  "warning": "demo-fast has known pricing above the threshold.",
+  "staleTasks": [],
+  "routedTools": []
+}''',
+
+  'hermesGatewayModelChangeRefused': r'''
+{
+  "outcome": "refused",
+  "reason": "restartRequired",
+  "staleTasks": [],
+  "routedTools": []
+}''',
+
+  'hermesGatewayFallbacksDto': r'''
+{
+  "available": true,
+  "entries": [
+    {
+      "provider": "harbor-labs",
+      "model": "kestrel-pro"
+    },
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-7b"
+    }
+  ],
+  "legacy": [
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-reasoner"
+    }
+  ]
+}''',
+
+  'hermesGatewayFallbacksUnavailable': r'''
+{
+  "available": false,
+  "entries": [],
+  "legacy": []
+}''',
+
+  'hermesFallbackRowKept': r'''
+{
+  "from": 1
+}''',
+
+  'hermesFallbackRowAdded': r'''
+{
+  "added": {
+    "provider": "lumen-ai",
+    "model": "lumen-reasoner"
+  }
+}''',
+
+  'hermesGatewayFallbacksSet': r'''
+{
+  "seen": [
+    {
+      "provider": "harbor-labs",
+      "model": "kestrel-pro"
+    },
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-7b"
+    }
+  ],
+  "rows": [
+    {
+      "from": 1
+    },
+    {
+      "added": {
+        "provider": "lumen-ai",
+        "model": "lumen-reasoner"
+      }
+    }
+  ],
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesGatewayFallbacksChange': r'''
+{
+  "outcome": "made",
+  "current": {
+    "available": true,
+    "entries": [
+      {
+        "provider": "lumen-ai",
+        "model": "lumen-7b"
+      }
+    ],
+    "legacy": []
+  }
+}''',
+
+  'hermesGatewayFallbacksChangeRefused': r'''
+{
+  "outcome": "refused",
+  "reason": "changedElsewhere"
+}''',
+
+  'hermesGatewayTasksDto': r'''
+{
+  "available": true,
+  "tasks": [
+    {
+      "task": "vision",
+      "plugin": false,
+      "route": {},
+      "onMainRoute": true
+    },
+    {
+      "task": "compression",
+      "plugin": false,
+      "route": {
+        "choice": {
+          "provider": "lumen-ai",
+          "model": "lumen-7b"
+        },
+        "effort": "high"
+      },
+      "onMainRoute": false
+    },
+    {
+      "task": "demo_digest",
+      "label": "Daily Digest",
+      "plugin": true,
+      "inheritsFrom": "compression",
+      "route": {},
+      "onMainRoute": true
+    }
+  ]
+}''',
+
+  'hermesGatewayTasksUnavailable': r'''
+{
+  "available": false,
+  "tasks": []
+}''',
+
+  'hermesTaskRouteDto': r'''
+{
+  "choice": {
+    "provider": "harbor-labs",
+    "model": "kestrel-mini"
+  },
+  "effort": "minimal"
+}''',
+
+  'hermesGatewayTaskDto': r'''
+{
+  "task": "demo_digest",
+  "label": "Daily Digest",
+  "plugin": true,
+  "route": {
+    "effort": "low"
+  },
+  "onMainRoute": true
+}''',
+
+  'hermesGatewayTaskSet': r'''
+{
+  "task": "title_generation",
+  "target": {
+    "choice": {
+      "provider": "harbor-labs",
+      "model": "kestrel-mini"
+    }
+  },
+  "seen": {
+    "effort": "low"
+  },
+  "confirmed": true,
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesGatewayTasksReset': r'''
+{
+  "seen": [
+    {
+      "task": "vision",
+      "plugin": false,
+      "route": {
+        "choice": {
+          "provider": "harbor-labs",
+          "model": "kestrel-pro"
+        }
+      },
+      "onMainRoute": true
+    },
+    {
+      "task": "voice_chat",
+      "plugin": false,
+      "route": {
+        "effort": "none"
+      },
+      "onMainRoute": true
+    }
+  ],
+  "connection": "0a1b2c3d:2"
+}''',
+
+  'hermesGatewayTasksChange': r'''
+{
+  "outcome": "made",
+  "current": {
+    "available": true,
+    "tasks": [
+      {
+        "task": "vision",
+        "plugin": false,
+        "route": {},
+        "onMainRoute": true
+      }
+    ]
+  }
+}''',
+
+  'hermesGatewayTasksChangeConfirm': r'''
+{
+  "outcome": "confirm",
+  "warning": "kestrel-contributor trains on the prompts it is sent."
 }''',
 
   'hermesJobDtoScheduled': r'''
@@ -3938,7 +4690,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "canAdd": true,
   "fromDashboard": true,
-  "oauth": false
+  "oauth": false,
+  "runsOnHost": true,
+  "hostSetup": false,
+  "hostCommand": "npx -y calendar-mcp …"
+}''',
+
+  'hermesMcpCatalogEntryDtoSetup': r'''
+{
+  "name": "tide-tables",
+  "description": "",
+  "credentials": [],
+  "canAdd": true,
+  "fromDashboard": false,
+  "oauth": false,
+  "runsOnHost": true,
+  "hostSetup": true,
+  "hostCommand": "https://git.example/tides/mcp.git: pip install -r requirements.txt"
 }''',
 
   'hermesMcpCatalogCredentialDto': r'''
@@ -3985,7 +4753,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "credentials": [],
       "canAdd": true,
       "fromDashboard": false,
-      "oauth": false
+      "oauth": false,
+      "runsOnHost": false,
+      "hostSetup": false
     }
   ]
 }''',
@@ -4903,6 +5673,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "notes": true,
   "mentions": true,
   "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
   "imageConversions": [
     ".heic",
     ".bmp"
@@ -5184,6 +5956,19 @@ const Map<String, String> protocolGoldens = <String, String>{
   "text": "What I meant to ask"
 }''',
 
+  'editTurnWithComposer': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-user-01",
+  "text": "What I meant to ask",
+  "webSearch": true,
+  "imageGeneration": false,
+  "codeInterpreter": false,
+  "toolIds": [
+    "tool-weather"
+  ]
+}''',
+
   'chatMessageVersionDto': r'''
 {
   "id": "msg-earlier",
@@ -5198,6 +5983,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "markdown": "The first answer."
     }
   ],
+  "artifacts": [],
   "streaming": false
 }''',
 
@@ -5232,7 +6018,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "status": "completed",
       "isError": false,
       "files": "[]",
-      "shownEmbeds": []
+      "shownEmbeds": [],
+      "nameIsTitle": false
     },
     {
       "id": "call_a2",
@@ -5243,7 +6030,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pending": true,
       "status": "pending",
       "isError": false,
-      "shownEmbeds": []
+      "shownEmbeds": [],
+      "nameIsTitle": false
     }
   ]
 }''',
@@ -5395,7 +6183,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "pending": false,
   "status": "failed",
   "isError": true,
-  "shownEmbeds": []
+  "shownEmbeds": [],
+  "nameIsTitle": false
 }''',
 
   'messageStatus': r'''
@@ -5488,7 +6277,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "role": "assistant",
   "preview": "Oldest first.",
   "timestampMs": 1758412800000,
-  "model": "gpt-4o"
+  "model": "gpt-4o",
+  "serverRows": []
 }''',
 
   'chatTree': r'''
@@ -5499,7 +6289,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "msg-1",
       "role": "user",
       "preview": "Hi",
-      "timestampMs": 1
+      "timestampMs": 1,
+      "serverRows": []
     }
   ],
   "currentId": "msg-1"
@@ -5536,13 +6327,17 @@ const Map<String, String> protocolGoldens = <String, String>{
       "shared": false,
       "readOnly": false,
       "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
       "menu": {
         "share": false,
         "duplicate": false,
         "move": false,
         "markUnread": false,
         "generateTitle": false,
-        "export": false
+        "export": false,
+        "tags": false
       }
     }
   ]
@@ -5596,6 +6391,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "Side project"
 }''',
 
+  'moveFolder': r'''
+{
+  "id": "folder-2",
+  "parentId": "folder-1"
+}''',
+
+  'moveFolderTop': r'''
+{
+  "id": "folder-2"
+}''',
+
+  'setFolderExpanded': r'''
+{
+  "id": "folder-1",
+  "expanded": true
+}''',
+
   'chatListFoldersOff': r'''
 {
   "chats": [],
@@ -5641,12 +6453,61 @@ const Map<String, String> protocolGoldens = <String, String>{
   "rating": -1
 }''',
 
+  'continueTurn': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-2f9d4c17"
+}''',
+
+  'rateTurnWithDetails': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-2f9d4c17",
+  "rating": 1,
+  "details": {
+    "score": 8,
+    "reason": "thorough_explanation",
+    "comment": "Clear steps, easy to follow."
+  }
+}''',
+
+  'turnFeedback': r'''
+{
+  "rating": -1,
+  "details": {
+    "score": 3,
+    "reason": "too_verbose",
+    "comment": "Half as long would do."
+  }
+}''',
+
+  'turnFeedbackNone': r'''
+{
+  "details": {}
+}''',
+
+  'ratingDetails': r'''
+{
+  "score": 6
+}''',
+
   'regenerateTurn': r'''
 {
   "chatId": "chat-7c1f0b2a",
   "messageId": "msg-2f9d4c17",
   "model": "llama3.2:1b",
   "withoutReasoningEffort": false
+}''',
+
+  'regenerateTurnWithComposer': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-2f9d4c17",
+  "withoutReasoningEffort": false,
+  "webSearch": true,
+  "imageGeneration": false,
+  "codeInterpreter": true,
+  "toolIds": []
 }''',
 
   'chatSummary': r'''
@@ -5664,13 +6525,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "shared": true,
   "readOnly": true,
   "unread": false,
+  "onDevice": false,
+  "answering": false,
+  "awaitingApproval": false,
   "menu": {
     "share": false,
     "duplicate": false,
     "move": false,
     "markUnread": false,
     "generateTitle": false,
-    "export": false
+    "export": false,
+    "tags": false
   }
 }''',
 
@@ -5685,13 +6550,42 @@ const Map<String, String> protocolGoldens = <String, String>{
   "shared": false,
   "readOnly": false,
   "unread": false,
+  "onDevice": false,
+  "answering": false,
+  "awaitingApproval": false,
   "menu": {
     "share": true,
     "duplicate": false,
     "move": true,
     "markUnread": true,
     "generateTitle": true,
-    "export": true
+    "export": true,
+    "tags": false
+  }
+}''',
+
+  'chatSummaryStates': r'''
+{
+  "id": "direct-local:chat-91d3",
+  "title": "Packing list",
+  "updatedAtMs": 1758413000000,
+  "pinned": false,
+  "archived": true,
+  "tags": [],
+  "shared": false,
+  "readOnly": false,
+  "unread": false,
+  "onDevice": true,
+  "answering": true,
+  "awaitingApproval": true,
+  "menu": {
+    "share": false,
+    "duplicate": false,
+    "move": false,
+    "markUnread": false,
+    "generateTitle": false,
+    "export": false,
+    "tags": false
   }
 }''',
 
@@ -5702,7 +6596,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "move": true,
   "markUnread": true,
   "generateTitle": true,
-  "export": true
+  "export": true,
+  "tags": true
 }''',
 
   'chatList': r'''
@@ -5718,13 +6613,17 @@ const Map<String, String> protocolGoldens = <String, String>{
       "shared": false,
       "readOnly": false,
       "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
       "menu": {
         "share": false,
         "duplicate": false,
         "move": false,
         "markUnread": false,
         "generateTitle": false,
-        "export": false
+        "export": false,
+        "tags": false
       }
     }
   ],
@@ -5733,6 +6632,49 @@ const Map<String, String> protocolGoldens = <String, String>{
   "archivedVisible": false,
   "folders": [],
   "foldersEnabled": true
+}''',
+
+  'chatMessageServerWritten': r'''
+{
+  "id": "msg-s1",
+  "role": "user",
+  "content": "[ASYNC SUBAGENT COMPLETE - deleg_ab12cd34]",
+  "timestampMs": 1758412800000,
+  "streaming": false,
+  "versions": [],
+  "sources": [],
+  "files": [],
+  "blocks": [],
+  "artifacts": [],
+  "parentId": "msg-a1",
+  "retryWithoutEffort": false,
+  "comparison": [],
+  "mergeableIds": [],
+  "siblingIds": [],
+  "held": false,
+  "serverRows": [
+    {
+      "kind": "subagent",
+      "outcome": "finished",
+      "title": "Count markers",
+      "duration": "12.3s",
+      "body": "There are 12 markers."
+    },
+    {
+      "kind": "timer",
+      "title": "",
+      "duration": "",
+      "body": "Check the tide gauge."
+    }
+  ]
+}''',
+
+  'serverWrittenRowDto': r'''
+{
+  "kind": "message",
+  "title": "Tide planning",
+  "duration": "",
+  "body": "The ferry leaves at nine."
 }''',
 
   'chatMessage': r'''
@@ -5773,6 +6715,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       ]
     }
   ],
+  "artifacts": [],
   "retryWithoutEffort": false,
   "comparison": [],
   "mergeableIds": [],
@@ -5780,9 +6723,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "queued": {
     "failed": false,
     "offline": true,
-    "reasoningEffortRejected": false
+    "reasoningEffortRejected": false,
+    "parentGone": false
   },
-  "held": false
+  "held": false,
+  "contextSummary": "The crew agreed on the north berth.",
+  "serverRows": []
 }''',
 
   'chatDetail': r'''
@@ -5797,13 +6743,17 @@ const Map<String, String> protocolGoldens = <String, String>{
     "shared": false,
     "readOnly": true,
     "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
     "menu": {
       "share": false,
       "duplicate": false,
       "move": false,
       "markUnread": false,
       "generateTitle": false,
-      "export": false
+      "export": false,
+      "tags": false
     }
   },
   "messages": [
@@ -5817,17 +6767,22 @@ const Map<String, String> protocolGoldens = <String, String>{
       "sources": [],
       "files": [],
       "blocks": [],
+      "artifacts": [],
       "retryWithoutEffort": false,
       "comparison": [],
       "mergeableIds": [],
       "siblingIds": [],
-      "held": false
+      "held": false,
+      "serverRows": []
     }
   ],
   "readOnly": true,
   "abilities": {
     "fork": false,
+    "openWebUi": false,
     "export": false,
+    "exportJsonOnly": false,
+    "rollback": false,
     "merge": false,
     "branch": false,
     "deleteMessages": false,
@@ -5836,10 +6791,14 @@ const Map<String, String> protocolGoldens = <String, String>{
     "share": false,
     "saveTemporary": false,
     "compare": false,
+    "stopAnswer": false,
     "branchFromHere": false,
     "undoLastTurn": false,
     "hermesWork": false,
-    "hermesContext": false
+    "hermesContext": false,
+    "continueResponse": false,
+    "runCode": false,
+    "compact": false
   },
   "temporary": false,
   "tasks": [
@@ -5853,7 +6812,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "content": "Draw the order",
       "status": "in_progress"
     }
-  ]
+  ],
+  "hasOlder": false
 }''',
 
   'chatRef': r'''
@@ -5884,6 +6844,31 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a"
 }''',
 
+  'sharedChatDto': r'''
+{
+  "chatId": "chat-2b9e4d10",
+  "title": "Seed catalogue",
+  "url": "https://chat.example.com/s/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "updatedAtMs": 1758412800000
+}''',
+
+  'sharedChatList': r'''
+{
+  "chats": [
+    {
+      "chatId": "chat-7c1f0b2a",
+      "title": "Rewriting the sync engine",
+      "url": "https://chat.example.com/s/3f0b2a7c-1d4e-4a9c-8b7e-2d3f4a5b6c7d",
+      "updatedAtMs": 1758412800000
+    },
+    {
+      "chatId": "chat-2b9e4d10",
+      "title": "Seed catalogue",
+      "updatedAtMs": 0
+    }
+  ]
+}''',
+
   'chatSearchQuery': r'''
 {
   "query": "outbox",
@@ -5895,7 +6880,30 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a",
   "title": "Rewriting the sync engine",
   "snippet": "the <b>outbox</b> drains oldest-first",
-  "updatedAtMs": 1758412800000
+  "updatedAtMs": 1758412800000,
+  "summary": {
+    "id": "chat-7c1f0b2a",
+    "title": "Rewriting the sync engine",
+    "updatedAtMs": 1758412800000,
+    "pinned": true,
+    "archived": false,
+    "tags": [],
+    "shared": false,
+    "readOnly": false,
+    "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
+    "menu": {
+      "share": false,
+      "duplicate": false,
+      "move": true,
+      "markUnread": true,
+      "generateTitle": false,
+      "export": false,
+      "tags": true
+    }
+  }
 }''',
 
   'chatSearchResults': r'''
@@ -5921,6 +6929,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -5931,6 +6941,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -5944,7 +6955,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "branchNavigation": false,
     "messageRating": false,
     "tags": false,
-    "bulkSelection": false
+    "bulkSelection": false,
+    "notOffered": []
   },
   "reachability": "unknown",
   "isVersionSupported": true,
@@ -5963,6 +6975,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -5973,6 +6987,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -5986,7 +7001,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "branchNavigation": true,
     "messageRating": false,
     "tags": true,
-    "bulkSelection": false
+    "bulkSelection": false,
+    "notOffered": []
   },
   "reachability": "reachable",
   "version": "0.11.3",
@@ -6006,6 +7022,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6016,6 +7034,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -6029,7 +7048,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "branchNavigation": false,
     "messageRating": false,
     "tags": false,
-    "bulkSelection": false
+    "bulkSelection": false,
+    "notOffered": []
   },
   "reachability": "unreachable",
   "isVersionSupported": true,
@@ -6049,6 +7069,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -6059,6 +7081,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -6072,7 +7095,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "branchNavigation": false,
     "messageRating": false,
     "tags": false,
-    "bulkSelection": false
+    "bulkSelection": false,
+    "notOffered": []
   },
   "reachability": "reachable",
   "version": "0.99.0",
@@ -6084,7 +7108,10 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "themeMode": "system",
   "themePaletteId": "conduit",
-  "uiFontSize": 14
+  "uiFontSize": 14,
+  "drawerShowPinned": true,
+  "drawerShowFolders": true,
+  "drawerShowRecent": true
 }''',
 
   'appPreferencesFull': r'''
@@ -6092,14 +7119,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "themeMode": "dark",
   "themePaletteId": "t3_chat",
   "uiFontSize": 16,
-  "localeCode": "zh-Hant"
+  "localeCode": "zh-Hant",
+  "drawerShowPinned": false,
+  "drawerShowFolders": true,
+  "drawerShowRecent": false
 }''',
 
   'appPreferencesPatch': r'''
 {
   "themePaletteId": "claude",
   "uiFontSize": 15,
-  "clearLocaleCode": true
+  "clearLocaleCode": true,
+  "drawerShowFolders": false
 }''',
 
   'okResult': r'''
@@ -6146,13 +7177,17 @@ const Map<String, String> protocolGoldens = <String, String>{
       "shared": false,
       "readOnly": false,
       "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
       "menu": {
         "share": false,
         "duplicate": false,
         "move": false,
         "markUnread": false,
         "generateTitle": false,
-        "export": false
+        "export": false,
+        "tags": false
       }
     },
     "messages": [],
@@ -6160,7 +7195,10 @@ const Map<String, String> protocolGoldens = <String, String>{
     "readOnly": false,
     "abilities": {
       "fork": false,
+      "openWebUi": false,
       "export": false,
+      "exportJsonOnly": false,
+      "rollback": false,
       "merge": false,
       "branch": false,
       "deleteMessages": false,
@@ -6169,19 +7207,50 @@ const Map<String, String> protocolGoldens = <String, String>{
       "share": false,
       "saveTemporary": false,
       "compare": false,
+      "stopAnswer": false,
       "branchFromHere": false,
       "undoLastTurn": false,
       "hermesWork": false,
-      "hermesContext": false
+      "hermesContext": false,
+      "continueResponse": false,
+      "runCode": false,
+      "compact": false
     },
     "temporary": false,
-    "tasks": []
+    "tasks": [],
+    "hasOlder": false
   }
 }''',
 
   'chatResultMissing': r'''
 {
   "chat": null
+}''',
+
+  'chatOlderResult': r'''
+{
+  "messages": [
+    {
+      "id": "msg-older-1",
+      "role": "user",
+      "content": "Earlier question",
+      "timestampMs": 1758412700000,
+      "streaming": false,
+      "versions": [],
+      "sources": [],
+      "files": [],
+      "blocks": [],
+      "artifacts": [],
+      "retryWithoutEffort": false,
+      "comparison": [],
+      "mergeableIds": [],
+      "siblingIds": [],
+      "held": false,
+      "serverRows": []
+    }
+  ],
+  "hasOlder": true,
+  "reset": false
 }''',
 
   'ratedResult': r'''
@@ -6319,6 +7388,44 @@ const Map<String, String> protocolGoldens = <String, String>{
   "systemPrompt": "Answer in plain words."
 }''',
 
+  'interfaceSettingsDto': r'''
+{
+  "available": true,
+  "titleAutoGenerate": true,
+  "autoFollowUps": true,
+  "autoTags": false,
+  "scrollOnResponseGeneration": true,
+  "scrollOnBranchChange": true,
+  "chatBubble": false,
+  "widescreenMode": true,
+  "showUsername": false,
+  "multiModelTabs": true,
+  "chatDirection": "rightToLeft",
+  "renderMarkdownInUserMessages": true,
+  "collapseCodeBlocks": false,
+  "expandDetails": false,
+  "detectArtifacts": false,
+  "copyFormatted": false,
+  "responseAutoCopy": false,
+  "largeTextAsFile": false,
+  "pastedTextCharacterLimit": 1000,
+  "imageCompression": true,
+  "imageCompressionWidth": 1024,
+  "imageCompressionInChannels": true,
+  "responseAutoPlayback": true,
+  "speechAutoSend": false
+}''',
+
+  'interfaceSettingsPatch': r'''
+{
+  "autoTags": false,
+  "multiModelTabs": true,
+  "chatDirection": "leftToRight",
+  "detectArtifacts": false,
+  "setImageCompressionSize": true,
+  "imageCompressionWidth": 800
+}''',
+
   'modelPromptRef': r'''
 {
   "modelId": "fake-model"
@@ -6404,12 +7511,14 @@ const Map<String, String> protocolGoldens = <String, String>{
   "dateOfBirth": "1990-04-12",
   "statusEmoji": "🌱",
   "statusMessage": "Planting",
+  "statusEditable": true,
   "isActive": true,
   "passwordChangeAllowed": false
 }''',
 
   'profileEdit': r'''
 {
+  "accountId": "account-1",
   "name": "Ada Example",
   "gender": "female",
   "clear": [
@@ -6421,6 +7530,12 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "path": "/tmp/portrait.png",
   "initials": false
+}''',
+
+  'profileStatusEdit': r'''
+{
+  "emoji": "🌱",
+  "message": "Planting"
 }''',
 
   'passwordChange': r'''
@@ -6437,6 +7552,98 @@ const Map<String, String> protocolGoldens = <String, String>{
   'signOutAll': r'''
 {
   "force": true
+}''',
+
+  'accountSecurityDto': r'''
+{
+  "apiKeyOffered": true,
+  "hasApiKey": true,
+  "apiKeyShownOnce": false,
+  "twoStep": {
+    "enabled": true,
+    "required": true,
+    "recoveryCodesRemaining": 8
+  },
+  "twoStepUnread": false
+}''',
+
+  'twoStepStatusDto': r'''
+{
+  "enabled": false,
+  "required": true,
+  "recoveryCodesRemaining": 0
+}''',
+
+  'apiKeyValue': r'''
+{
+  "key": "demo-api-key",
+  "hint": false
+}''',
+
+  'apiKeyValueHint': r'''
+{
+  "key": "sk-…demo",
+  "hint": true
+}''',
+
+  'apiKeyCreated': r'''
+{
+  "key": "demo-api-key",
+  "shownOnce": true
+}''',
+
+  'apiKeyCreatedUnread': r'''
+{
+  "shownOnce": false
+}''',
+
+  'accountChangeRef': r'''
+{
+  "accountId": "account-1"
+}''',
+
+  'accountTwoStepCode': r'''
+{
+  "accountId": "account-1",
+  "code": "123456",
+  "recovery": false
+}''',
+
+  'userVariableDto': r'''
+{
+  "name": "team_name",
+  "value": "Lighthouse"
+}''',
+
+  'userVariablesDto': r'''
+{
+  "variables": [
+    {
+      "name": "team_name",
+      "value": "Lighthouse"
+    },
+    {
+      "name": "tone",
+      "value": "Brief, no emoji."
+    }
+  ]
+}''',
+
+  'userVariablesEdit': r'''
+{
+  "accountId": "account-1",
+  "variables": [
+    {
+      "name": "city",
+      "value": "Reykjavik"
+    }
+  ],
+  "saved": [
+    {
+      "name": "city",
+      "value": "Oslo"
+    }
+  ]
 }''',
 
   'memoryDto': r'''
@@ -6846,7 +8053,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "source": "<p>Board</p>",
       "argsText": "{}"
     }
-  ]
+  ],
+  "nameIsTitle": false
 }''',
 
   'embed': r'''
@@ -6861,7 +8069,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "failed": true,
   "offline": false,
   "error": "reasoning_effort is not supported",
-  "reasoningEffortRejected": true
+  "reasoningEffortRejected": true,
+  "parentGone": false
 }''',
 
   'chatTask': r'''
@@ -6989,6 +8198,157 @@ const Map<String, String> protocolGoldens = <String, String>{
   "approved": true
 }''',
 
+  'chatPromptElicitation': r'''
+{
+  "id": "live:44",
+  "chatId": "chat-7c1f0b2a",
+  "kind": "elicitation",
+  "title": "Harbour Desk",
+  "message": "Which berth should the ferry use?",
+  "questions": [],
+  "expiresAtMs": 1758412920000,
+  "elicitation": {
+    "supported": true,
+    "fields": [
+      {
+        "name": "berth",
+        "title": "Berth",
+        "description": "North or south quay.",
+        "required": true,
+        "kind": "choice",
+        "format": "none",
+        "integer": false,
+        "options": [
+          "North",
+          "South"
+        ],
+        "defaultChoices": [
+          1
+        ]
+      },
+      {
+        "name": "crew",
+        "title": "Crew",
+        "description": "",
+        "required": false,
+        "kind": "number",
+        "format": "none",
+        "integer": true,
+        "options": [],
+        "minimum": 1.0,
+        "maximum": 12.0,
+        "defaultText": "4",
+        "defaultChoices": []
+      },
+      {
+        "name": "contact",
+        "title": "contact",
+        "description": "",
+        "required": false,
+        "kind": "text",
+        "format": "email",
+        "integer": false,
+        "options": [],
+        "maxLength": 80,
+        "defaultChoices": []
+      }
+    ]
+  }
+}''',
+
+  'chatPromptElicitationUrl': r'''
+{
+  "id": "live:45",
+  "chatId": "chat-7c1f0b2a",
+  "kind": "elicitation",
+  "title": "Harbour Desk",
+  "message": "Sign in to the booking desk.",
+  "questions": [],
+  "elicitation": {
+    "url": "https://desk.example.test/sign-in",
+    "supported": true,
+    "fields": []
+  }
+}''',
+
+  'compactChat': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "modelId": "harbour-model"
+}''',
+
+  'chatCompacted': r'''
+{
+  "compacted": true
+}''',
+
+  'chatCompactSkipped': r'''
+{
+  "compacted": false,
+  "skipped": "tooShort"
+}''',
+
+  'chatElicitationField': r'''
+{
+  "name": "extras",
+  "title": "Extras",
+  "description": "What the ferry takes on at the berth.",
+  "required": false,
+  "kind": "choices",
+  "format": "none",
+  "integer": false,
+  "options": [
+    "Fuel",
+    "Water"
+  ],
+  "minItems": 1,
+  "maxItems": 2,
+  "defaultChoices": [
+    1
+  ]
+}''',
+
+  'chatElicitation': r'''
+{
+  "supported": false,
+  "fields": []
+}''',
+
+  'chatElicitationValue': r'''
+{
+  "name": "pilot",
+  "boolean": true
+}''',
+
+  'chatPromptElicit': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "promptId": "live:44",
+  "action": "accept",
+  "values": [
+    {
+      "name": "berth",
+      "choices": [
+        0
+      ]
+    },
+    {
+      "name": "crew",
+      "text": "6"
+    },
+    {
+      "name": "ready",
+      "boolean": true
+    }
+  ]
+}''',
+
+  'chatPromptElicitResult': r'''
+{
+  "accepted": false,
+  "invalidField": "crew"
+}''',
+
   'mcpApp': r'''
 {
   "serverId": "harbour",
@@ -7080,14 +8440,16 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "chat-1",
   "modelId": "fake-model",
-  "draft": {}
+  "draft": {},
+  "accountDefaults": false
 }''',
 
   'chatSettingsQueryDraft': r'''
 {
   "draft": {
     "temperature": 0.4
-  }
+  },
+  "accountDefaults": false
 }''',
 
   'chatSettingField': r'''
@@ -7172,7 +8534,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "dirty": false,
   "hasErrors": false,
-  "saved": true
+  "saved": true,
+  "accountDefaults": false
 }''',
 
   'chatSettingFieldEdit': r'''
@@ -7191,6 +8554,86 @@ const Map<String, String> protocolGoldens = <String, String>{
       "key": "system",
       "mode": "inherit",
       "text": ""
+    }
+  ],
+  "accountDefaults": false
+}''',
+
+  'chatSettingsQueryDefaults': r'''
+{
+  "modelId": "fake-model",
+  "draft": {},
+  "accountDefaults": true
+}''',
+
+  'chatSettingsEditDefaults': r'''
+{
+  "draft": {},
+  "fields": [
+    {
+      "key": "temperature",
+      "mode": "custom",
+      "text": "0.7"
+    }
+  ],
+  "accountDefaults": true
+}''',
+
+  'folderAutomationDto': r'''
+{
+  "id": "automation-1",
+  "name": "Morning digest",
+  "userName": "Sam Example",
+  "active": true,
+  "lastRunAt": 1767225600000,
+  "lastRunStatus": "success",
+  "nextRunAt": 1767312000000,
+  "canEdit": true
+}''',
+
+  'folderParticipantDto': r'''
+{
+  "id": "user-1",
+  "name": "Sam Example",
+  "count": 3,
+  "you": true
+}''',
+
+  'folderTagCountDto': r'''
+{
+  "id": "travel",
+  "name": "Travel",
+  "count": 2
+}''',
+
+  'folderOverview': r'''
+{
+  "folderId": "folder-1",
+  "automationsAvailable": true,
+  "automations": [
+    {
+      "id": "automation-1",
+      "name": "Morning digest",
+      "userName": "",
+      "active": false,
+      "canEdit": false
+    }
+  ],
+  "participantsAvailable": true,
+  "participants": [
+    {
+      "id": "user-1",
+      "name": "Sam Example",
+      "count": 3,
+      "you": false
+    }
+  ],
+  "tagsAvailable": true,
+  "tags": [
+    {
+      "id": "travel",
+      "name": "Travel",
+      "count": 2
     }
   ]
 }''',
@@ -7637,13 +9080,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "shared": false,
   "readOnly": false,
   "unread": true,
+  "onDevice": false,
+  "answering": false,
+  "awaitingApproval": false,
   "menu": {
     "share": false,
     "duplicate": false,
     "move": false,
     "markUnread": false,
     "generateTitle": false,
-    "export": false
+    "export": false,
+    "tags": false
   }
 }''',
 
@@ -7673,6 +9120,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "model": "fake-model-b",
       "sources": [],
       "blocks": [],
+      "artifacts": [],
       "slot": 1,
       "streaming": true
     }
@@ -7686,6 +9134,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "files": [],
   "blocks": [],
+  "artifacts": [
+    {
+      "kind": "html",
+      "content": "<p>Coats</p>"
+    }
+  ],
   "parentId": "msg-q1",
   "slot": 0,
   "merged": "Two coats, a day apart.",
@@ -7713,7 +9167,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "msg-a1",
     "msg-b1"
   ],
-  "held": false
+  "held": false,
+  "serverRows": []
 }''',
 
   'chatMessageVersionFailed': r'''
@@ -7723,6 +9178,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "timestampMs": 1758412800000,
   "sources": [],
   "blocks": [],
+  "artifacts": [
+    {
+      "kind": "svg",
+      "content": "<svg/>"
+    }
+  ],
   "slot": 1,
   "merged": "Merged.",
   "streaming": false,
@@ -7732,7 +9193,10 @@ const Map<String, String> protocolGoldens = <String, String>{
   'chatAbilities': r'''
 {
   "fork": true,
+  "openWebUi": true,
   "export": true,
+  "exportJsonOnly": false,
+  "rollback": false,
   "merge": true,
   "branch": true,
   "deleteMessages": true,
@@ -7741,10 +9205,65 @@ const Map<String, String> protocolGoldens = <String, String>{
   "share": true,
   "saveTemporary": true,
   "compare": true,
+  "stopAnswer": true,
   "branchFromHere": true,
   "undoLastTurn": true,
   "hermesWork": false,
-  "hermesContext": false
+  "hermesContext": false,
+  "continueResponse": true,
+  "runCode": true,
+  "compact": false
+}''',
+
+  'runCode': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "code": "print(sum(range(4)))"
+}''',
+
+  'codeRunResult': r'''
+{
+  "stdout": "6",
+  "stderr": "Execution timed out.",
+  "result": "42",
+  "images": [
+    "iVBORw0KGgo="
+  ],
+  "truncated": true
+}''',
+
+  'codeRunResultEmpty': r'''
+{
+  "stdout": "",
+  "stderr": "",
+  "result": "",
+  "images": [],
+  "truncated": false
+}''',
+
+  'chatAbilitiesHermes': r'''
+{
+  "fork": false,
+  "openWebUi": false,
+  "export": true,
+  "exportJsonOnly": true,
+  "rollback": true,
+  "merge": false,
+  "branch": false,
+  "deleteMessages": false,
+  "markUnread": false,
+  "generateTitle": false,
+  "share": false,
+  "saveTemporary": false,
+  "compare": false,
+  "stopAnswer": false,
+  "branchFromHere": true,
+  "undoLastTurn": true,
+  "hermesWork": true,
+  "hermesContext": true,
+  "continueResponse": false,
+  "runCode": false,
+  "compact": false
 }''',
 
   'chatDetailHermes': r'''
@@ -7759,20 +9278,27 @@ const Map<String, String> protocolGoldens = <String, String>{
     "shared": false,
     "readOnly": false,
     "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
     "menu": {
       "share": false,
       "duplicate": false,
       "move": false,
       "markUnread": false,
       "generateTitle": false,
-      "export": false
+      "export": false,
+      "tags": false
     }
   },
   "messages": [],
   "readOnly": false,
   "abilities": {
     "fork": false,
+    "openWebUi": false,
     "export": false,
+    "exportJsonOnly": false,
+    "rollback": false,
     "merge": false,
     "branch": false,
     "deleteMessages": false,
@@ -7781,10 +9307,14 @@ const Map<String, String> protocolGoldens = <String, String>{
     "share": false,
     "saveTemporary": false,
     "compare": false,
+    "stopAnswer": false,
     "branchFromHere": true,
     "undoLastTurn": false,
     "hermesWork": false,
-    "hermesContext": false
+    "hermesContext": false,
+    "continueResponse": false,
+    "runCode": false,
+    "compact": false
   },
   "temporary": false,
   "tasks": [],
@@ -7792,7 +9322,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "sessionId": "s4",
     "readOnly": false,
     "owner": ""
-  }
+  },
+  "hasOlder": false
 }''',
 
   'chatDetailActions': r'''
@@ -7807,20 +9338,27 @@ const Map<String, String> protocolGoldens = <String, String>{
     "shared": true,
     "readOnly": false,
     "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
     "menu": {
       "share": false,
       "duplicate": false,
       "move": false,
       "markUnread": false,
       "generateTitle": false,
-      "export": false
+      "export": false,
+      "tags": false
     }
   },
   "messages": [],
   "readOnly": false,
   "abilities": {
     "fork": true,
+    "openWebUi": false,
     "export": true,
+    "exportJsonOnly": false,
+    "rollback": false,
     "merge": false,
     "branch": true,
     "deleteMessages": false,
@@ -7829,14 +9367,19 @@ const Map<String, String> protocolGoldens = <String, String>{
     "share": false,
     "saveTemporary": false,
     "compare": false,
+    "stopAnswer": false,
     "branchFromHere": false,
     "undoLastTurn": false,
     "hermesWork": false,
-    "hermesContext": false
+    "hermesContext": false,
+    "continueResponse": false,
+    "runCode": false,
+    "compact": false
   },
   "temporary": false,
   "shareId": "b5c6d7e8-1f2a-4b3c-9d0e-6a7b8c9d0e1f",
-  "tasks": []
+  "tasks": [],
+  "hasOlder": false
 }''',
 
   'chatCurrentAlternative': r'''
@@ -7872,6 +9415,90 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-3c4d5e6f"
 }''',
 
+  'sharedLinkRef': r'''
+{
+  "url": "https://studio.example.com/s/5b1e0c2d-pond"
+}''',
+
+  'sharedLinkOpened': r'''
+{
+  "outcome": "opened",
+  "chatId": "shared:5b1e0c2d-pond",
+  "server": "studio.example.com"
+}''',
+
+  'sharedLinkOtherAccount': r'''
+{
+  "outcome": "otherAccount",
+  "accountId": "acct-2b7f",
+  "server": "kiln.example.org"
+}''',
+
+  'sharedLinkChatDto': r'''
+{
+  "url": "https://studio.example.com/s/5b1e0c2d-pond",
+  "canClone": false
+}''',
+
+  'chatDetailSharedLink': r'''
+{
+  "summary": {
+    "id": "shared:5b1e0c2d-pond",
+    "title": "Pond liner sizes",
+    "updatedAtMs": 1758412800000,
+    "pinned": false,
+    "archived": false,
+    "tags": [],
+    "shared": false,
+    "readOnly": true,
+    "unread": false,
+    "onDevice": false,
+    "answering": false,
+    "awaitingApproval": false,
+    "menu": {
+      "share": false,
+      "duplicate": false,
+      "move": false,
+      "markUnread": false,
+      "generateTitle": false,
+      "export": false,
+      "tags": false
+    }
+  },
+  "messages": [],
+  "readOnly": true,
+  "abilities": {
+    "fork": false,
+    "openWebUi": false,
+    "export": false,
+    "exportJsonOnly": false,
+    "rollback": false,
+    "merge": false,
+    "branch": false,
+    "deleteMessages": false,
+    "markUnread": false,
+    "generateTitle": false,
+    "share": false,
+    "saveTemporary": false,
+    "compare": false,
+    "stopAnswer": false,
+    "branchFromHere": false,
+    "undoLastTurn": false,
+    "hermesWork": false,
+    "hermesContext": false,
+    "continueResponse": false,
+    "runCode": false,
+    "compact": false
+  },
+  "temporary": false,
+  "tasks": [],
+  "sharedLink": {
+    "url": "https://studio.example.com/s/5b1e0c2d-pond",
+    "canClone": true
+  },
+  "hasOlder": false
+}''',
+
   'exportChat': r'''
 {
   "chatId": "chat-9a2e4d1b",
@@ -7900,7 +9527,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   'markUnread': r'''
 {
   "chatId": "chat-9a2e4d1b",
-  "unread": false
+  "unread": false,
+  "explicit": false
+}''',
+
+  'markReadExplicit': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "unread": false,
+  "explicit": true
 }''',
 
   'shownChat': r'''
@@ -7943,20 +9578,27 @@ const Map<String, String> protocolGoldens = <String, String>{
       "shared": false,
       "readOnly": false,
       "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
       "menu": {
         "share": false,
         "duplicate": false,
         "move": false,
         "markUnread": false,
         "generateTitle": false,
-        "export": false
+        "export": false,
+        "tags": false
       }
     },
     "messages": [],
     "readOnly": false,
     "abilities": {
       "fork": false,
+      "openWebUi": false,
       "export": false,
+      "exportJsonOnly": false,
+      "rollback": false,
       "merge": false,
       "branch": false,
       "deleteMessages": false,
@@ -7965,13 +9607,116 @@ const Map<String, String> protocolGoldens = <String, String>{
       "share": false,
       "saveTemporary": false,
       "compare": false,
+      "stopAnswer": false,
       "branchFromHere": false,
       "undoLastTurn": false,
       "hermesWork": false,
-      "hermesContext": false
+      "hermesContext": false,
+      "continueResponse": false,
+      "runCode": false,
+      "compact": false
     },
     "temporary": false,
-    "tasks": []
+    "tasks": [],
+    "hasOlder": false
+  }
+}''',
+
+  'answerRef': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "messageId": "msg-a1"
+}''',
+
+  'answerText': r'''
+{
+  "text": "A 3 m liner ($40) covers the 2 m pond, see [1]."
+}''',
+
+  'answerTextNone': r'''
+{
+  "text": null
+}''',
+
+  'editAnswer': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "messageId": "msg-a1",
+  "text": "A 3 m liner covers the 2 m pond with overlap.",
+  "asCopy": false
+}''',
+
+  'editAnswerAsCopy': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "messageId": "msg-a1",
+  "text": "A 3 m liner covers the 2 m pond with overlap.",
+  "asCopy": true
+}''',
+
+  'addMessagePair': r'''
+{
+  "chatId": "chat-9a2e4d1b",
+  "text": "How deep should the marginal shelf be?",
+  "model": "pond-helper"
+}''',
+
+  'messagePairAdded': r'''
+{
+  "questionId": "msg-q2",
+  "answerId": "msg-a2",
+  "chat": {
+    "summary": {
+      "id": "chat-9a2e4d1b",
+      "title": "Pond liner sizes",
+      "updatedAtMs": 1758412900000,
+      "pinned": false,
+      "archived": false,
+      "tags": [],
+      "shared": false,
+      "readOnly": false,
+      "unread": false,
+      "onDevice": false,
+      "answering": false,
+      "awaitingApproval": false,
+      "menu": {
+        "share": false,
+        "duplicate": false,
+        "move": false,
+        "markUnread": false,
+        "generateTitle": false,
+        "export": false,
+        "tags": false
+      }
+    },
+    "messages": [],
+    "readOnly": false,
+    "abilities": {
+      "fork": false,
+      "openWebUi": false,
+      "export": false,
+      "exportJsonOnly": false,
+      "rollback": false,
+      "merge": false,
+      "branch": false,
+      "deleteMessages": false,
+      "markUnread": false,
+      "generateTitle": false,
+      "share": false,
+      "saveTemporary": false,
+      "compare": false,
+      "stopAnswer": false,
+      "branchFromHere": false,
+      "undoLastTurn": false,
+      "hermesWork": false,
+      "hermesContext": false,
+      "continueResponse": false,
+      "runCode": false,
+      "compact": false
+    },
+    "temporary": false,
+    "tasks": [],
+    "hasOlder": false
   }
 }''',
 
@@ -8423,7 +10168,26 @@ const Map<String, String> protocolGoldens = <String, String>{
     "text": "Notice drafted: the pier closes at six.",
     "truncated": true
   },
-  "workingDirectory": "/home/u/projects/harbour"
+  "workingDirectory": "/home/u/projects/harbour",
+  "sideTasks": [
+    {
+      "id": "btw_1a2b3c",
+      "kind": "btw",
+      "prompt": "Which day had the museum?",
+      "running": false,
+      "text": "Day one, in the afternoon.",
+      "failed": false
+    },
+    {
+      "id": "bg_4d5e6f",
+      "kind": "background",
+      "prompt": "List quiet beaches nearby",
+      "running": true,
+      "failed": false
+    }
+  ],
+  "queueListed": false,
+  "queue": []
 }''',
 
   'hermesWorkEmpty': r'''
@@ -8431,7 +10195,89 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "local:hermes_s-4f2a",
   "loaded": false,
   "subagents": [],
-  "processes": []
+  "processes": [],
+  "sideTasks": [],
+  "queueListed": false,
+  "queue": []
+}''',
+
+  'hermesWorkQueued': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "loaded": true,
+  "subagents": [],
+  "processes": [],
+  "sideTasks": [],
+  "queueListed": true,
+  "queue": [
+    {
+      "id": "adm-7c1d",
+      "text": "Then list the ferry times",
+      "editable": true
+    },
+    {
+      "id": "adm-8e2f",
+      "text": "And the parking",
+      "editable": false
+    }
+  ],
+  "connection": "9a3f02c1:2"
+}''',
+
+  'hermesQueuedTurn': r'''
+{
+  "id": "adm-8e2f",
+  "text": "",
+  "editable": false
+}''',
+
+  'hermesQueuedTurnEdit': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "turnId": "adm-7c1d",
+  "text": "Then list the evening ferry times",
+  "editId": "b6f0e2a4-5d1c-4e8f-9a7b-3c2d1e0f9a8b",
+  "connection": "9a3f02c1:2"
+}''',
+
+  'hermesQueuedTurnRef': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "turnId": "adm-8e2f"
+}''',
+
+  'hermesQueueResult': r'''
+{
+  "outcome": "unknown",
+  "editId": "b6f0e2a4-5d1c-4e8f-9a7b-3c2d1e0f9a8b"
+}''',
+
+  'hermesQueueResultDone': r'''
+{
+  "outcome": "done"
+}''',
+
+  'hermesSideTaskFailed': r'''
+{
+  "id": "bg_7a8b9c",
+  "kind": "background",
+  "prompt": "Summarize the notes",
+  "running": false,
+  "text": "error: the model is unavailable",
+  "failed": true
+}''',
+
+  'hermesSideTaskStart': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "kind": "btw",
+  "text": "Which day had the museum?"
+}''',
+
+  'hermesSideTaskRef': r'''
+{
+  "chatId": "local:hermes_s-4f2a",
+  "taskId": "btw_1a2b3c"
 }''',
 
   'hermesSubagent': r'''
@@ -9396,6 +11242,644 @@ const Map<String, String> protocolGoldens = <String, String>{
   "lastRunFailed": true
 }''',
 
+  'adminUserQuery': r'''
+{
+  "accountId": "account-1",
+  "query": "ju",
+  "sort": "lastActive",
+  "descending": true,
+  "page": 2
+}''',
+
+  'adminUserRow': r'''
+{
+  "id": "user-1",
+  "name": "Juniper Vale",
+  "email": "juniper.vale@example.test",
+  "role": "pending",
+  "lastActiveAt": 1764940000000,
+  "createdAt": 1764930000000,
+  "groupIds": [
+    "group-2",
+    "group-5"
+  ]
+}''',
+
+  'adminUserPage': r'''
+{
+  "accountId": "account-1",
+  "query": "ju",
+  "sort": "name",
+  "descending": false,
+  "page": 2,
+  "pageSize": 30,
+  "total": 36,
+  "items": [
+    {
+      "id": "user-1",
+      "name": "Juniper Vale",
+      "email": "juniper.vale@example.test",
+      "role": "superuser",
+      "lastActiveAt": 0,
+      "createdAt": 0,
+      "groupIds": []
+    }
+  ]
+}''',
+
+  'adminUserPageFailed': r'''
+{
+  "accountId": "account-1",
+  "query": "",
+  "sort": "created",
+  "descending": false,
+  "page": 1,
+  "pageSize": 30,
+  "total": 0,
+  "items": [],
+  "failure": "notAdmin"
+}''',
+
+  'adminUserRef': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1"
+}''',
+
+  'adminGroupRef': r'''
+{
+  "id": "group-1",
+  "name": "Harbour Crew"
+}''',
+
+  'adminUserDetail': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "user": {
+    "id": "user-1",
+    "name": "Juniper Vale",
+    "email": "",
+    "role": "user",
+    "lastActiveAt": 0,
+    "createdAt": 0,
+    "groupIds": []
+  },
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Harbour Crew"
+    }
+  ],
+  "isActive": true,
+  "isSelf": false
+}''',
+
+  'adminRoleChange': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "role": "user"
+}''',
+
+  'adminChangeResult': r'''
+{
+  "outcome": "unknown",
+  "detail": {
+    "accountId": "account-1",
+    "userId": "user-1",
+    "groups": [],
+    "isActive": false,
+    "isSelf": false,
+    "failure": "unreachable"
+  },
+  "notAdmin": false
+}''',
+
+  'adminChangeRefused': r'''
+{
+  "outcome": "refused",
+  "detail": {
+    "accountId": "account-1",
+    "userId": "user-1",
+    "user": {
+      "id": "user-1",
+      "name": "Juniper Vale",
+      "email": "",
+      "role": "user",
+      "lastActiveAt": 0,
+      "createdAt": 0,
+      "groupIds": []
+    },
+    "groups": [],
+    "isActive": false,
+    "isSelf": false
+  },
+  "refusal": "emailTaken",
+  "notAdmin": false
+}''',
+
+  'adminUserEdit': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "name": "Juniper Vale-Hart"
+}''',
+
+  'adminPasswordChange': r'''
+{
+  "accountId": "account-1",
+  "userId": "user-1",
+  "password": "harbour-lantern-42"
+}''',
+
+  'adminUserNew': r'''
+{
+  "accountId": "account-1",
+  "name": "Wren Abernathy",
+  "email": "wren.abernathy@example.test",
+  "password": "harbour-lantern-42",
+  "role": "user"
+}''',
+
+  'adminAddResult': r'''
+{
+  "accountId": "account-1",
+  "outcome": "made",
+  "userId": "user-2",
+  "notAdmin": false
+}''',
+
+  'adminGroup': r'''
+{
+  "id": "group-1",
+  "name": "Harbour Crew",
+  "groupDescription": "",
+  "share": "members",
+  "memberCount": 3,
+  "updatedAt": 1796452828,
+  "customPermissions": true
+}''',
+
+  'adminGroupListQuery': r'''
+{
+  "accountId": "account-1"
+}''',
+
+  'adminGroupList': r'''
+{
+  "accountId": "account-1",
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Harbour Crew",
+      "groupDescription": "",
+      "memberCount": 0,
+      "updatedAt": 0,
+      "customPermissions": false
+    },
+    {
+      "id": "group-2",
+      "name": "Night Shift",
+      "groupDescription": "",
+      "parentGroupId": "group-1",
+      "share": "noOne",
+      "memberCount": 0,
+      "updatedAt": 0,
+      "customPermissions": false
+    }
+  ]
+}''',
+
+  'adminGroupKey': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1"
+}''',
+
+  'adminGroupDetail': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "group": {
+    "id": "group-1",
+    "name": "Harbour Crew",
+    "groupDescription": "",
+    "memberCount": 0,
+    "updatedAt": 0,
+    "customPermissions": false
+  }
+}''',
+
+  'adminGroupNew': r'''
+{
+  "accountId": "account-1",
+  "name": "Night Shift",
+  "groupDescription": "",
+  "parentGroupId": "group-1",
+  "share": "members"
+}''',
+
+  'adminGroupEdit': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-2",
+  "seenUpdatedAt": 1796452828,
+  "name": "Night Crew",
+  "move": true,
+  "permissionChanges": [
+    {
+      "section": "workspace",
+      "key": "tools",
+      "value": true
+    }
+  ]
+}''',
+
+  'adminPermissionChange': r'''
+{
+  "section": "features",
+  "key": "api_keys",
+  "value": false
+}''',
+
+  'adminPermission': r'''
+{
+  "section": "workspace",
+  "key": "tools",
+  "own": true,
+  "granted": false,
+  "sensitive": true
+}''',
+
+  'adminGroupPermissions': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-2",
+  "updatedAt": 1796452828,
+  "entries": [
+    {
+      "section": "features",
+      "key": "notes",
+      "granted": true,
+      "sensitive": false
+    },
+    {
+      "section": "features",
+      "key": "api_keys",
+      "own": true,
+      "granted": false,
+      "sensitive": true
+    }
+  ]
+}''',
+
+  'adminImportFile': r'''
+{
+  "accountId": "account-1",
+  "path": "/tmp/invented-people.csv",
+  "kind": "members",
+  "groupId": "group-2"
+}''',
+
+  'adminImportRow': r'''
+{
+  "line": 3,
+  "name": "Juniper Vale",
+  "email": "juniper.vale@example.test",
+  "role": "pending",
+  "hasPassword": true,
+  "problem": "duplicateInFile"
+}''',
+
+  'adminImportPreview': r'''
+{
+  "accountId": "account-1",
+  "importId": "import-7",
+  "kind": "users",
+  "rows": [
+    {
+      "line": 2,
+      "name": "Juniper Vale",
+      "email": "juniper.vale@example.test",
+      "role": "user",
+      "hasPassword": true
+    }
+  ]
+}''',
+
+  'adminImportPreviewRefused': r'''
+{
+  "accountId": "account-1",
+  "importId": "",
+  "kind": "users",
+  "rows": [],
+  "failure": "tooManyRows"
+}''',
+
+  'adminImportRowKey': r'''
+{
+  "accountId": "account-1",
+  "importId": "import-7",
+  "line": 2
+}''',
+
+  'adminImportRowResult': r'''
+{
+  "accountId": "account-1",
+  "importId": "import-7",
+  "line": 2,
+  "outcome": "refused",
+  "refusal": "notFound",
+  "retry": true,
+  "notAdmin": false,
+  "groupGone": false
+}''',
+
+  'adminImportKey': r'''
+{
+  "accountId": "account-1",
+  "importId": "import-7"
+}''',
+
+  'adminAccessItem': r'''
+{
+  "id": "model-3",
+  "name": "Lantern 8B"
+}''',
+
+  'adminAccessList': r'''
+{
+  "items": [
+    {
+      "id": "kb-1",
+      "name": "Field Notes"
+    }
+  ],
+  "total": 4
+}''',
+
+  'adminGroupAccess': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-2",
+  "models": {
+    "items": [
+      {
+        "id": "model-3",
+        "name": "Lantern 8B"
+      }
+    ],
+    "total": 12
+  },
+  "knowledge": {
+    "items": [],
+    "total": 0
+  },
+  "tools": {
+    "items": [],
+    "total": 3
+  }
+}''',
+
+  'adminDefaultPermissionsQuery': r'''
+{
+  "accountId": "account-1"
+}''',
+
+  'adminDefaultPermissions': r'''
+{
+  "accountId": "account-1",
+  "version": 4503599627370495,
+  "entries": [
+    {
+      "section": "chat",
+      "key": "edit",
+      "own": true,
+      "granted": false,
+      "sensitive": false
+    },
+    {
+      "section": "features",
+      "key": "api_keys",
+      "own": false,
+      "granted": false,
+      "sensitive": true
+    }
+  ],
+  "stock": [
+    {
+      "section": "chat",
+      "key": "edit",
+      "value": true
+    },
+    {
+      "section": "features",
+      "key": "api_keys",
+      "value": false
+    }
+  ]
+}''',
+
+  'adminDefaultPermissionsEdit': r'''
+{
+  "accountId": "account-1",
+  "seenVersion": 4503599627370495,
+  "permissionChanges": [
+    {
+      "section": "chat",
+      "key": "edit",
+      "value": false
+    }
+  ]
+}''',
+
+  'adminDefaultPermissionsResult': r'''
+{
+  "accountId": "account-1",
+  "outcome": "refused",
+  "refusal": "changedElsewhere",
+  "notAdmin": false,
+  "read": {
+    "accountId": "account-1",
+    "version": 7,
+    "entries": [],
+    "stock": []
+  }
+}''',
+
+  'adminSettingValue': r'''
+{
+  "text": "user"
+}''',
+
+  'adminSetting': r'''
+{
+  "key": "ENABLE_SIGNUP",
+  "value": {
+    "flag": false
+  },
+  "asksWhen": {
+    "flag": true
+  }
+}''',
+
+  'adminSettingsQuery': r'''
+{
+  "accountId": "account-1"
+}''',
+
+  'adminSettings': r'''
+{
+  "accountId": "account-1",
+  "settings": [
+    {
+      "key": "DEFAULT_USER_ROLE",
+      "value": {
+        "text": "pending"
+      },
+      "asksWhen": {
+        "text": "admin"
+      }
+    },
+    {
+      "key": "DEFAULT_GROUP_ID",
+      "value": {
+        "text": "group-1"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "group-1",
+      "name": "Harbour Crew"
+    }
+  ],
+  "groupsUnread": false
+}''',
+
+  'adminSettingChange': r'''
+{
+  "key": "ENABLE_SIGNUP",
+  "value": {
+    "flag": true
+  },
+  "seen": {
+    "flag": false
+  }
+}''',
+
+  'adminSettingsEdit': r'''
+{
+  "accountId": "account-1",
+  "changes": [
+    {
+      "key": "ADMIN_EMAIL",
+      "value": {
+        "text": "office@example.test"
+      },
+      "seen": {
+        "text": ""
+      }
+    }
+  ]
+}''',
+
+  'adminSettingsResult': r'''
+{
+  "accountId": "account-1",
+  "outcome": "notStored",
+  "notAdmin": false,
+  "changedElsewhere": [],
+  "notStored": [
+    "DEFAULT_USER_ROLE"
+  ],
+  "notKnown": [],
+  "read": {
+    "accountId": "account-1",
+    "settings": [],
+    "groups": [],
+    "groupsUnread": true
+  }
+}''',
+
+  'adminGroupChangeResult': r'''
+{
+  "accountId": "account-1",
+  "outcome": "made",
+  "groupId": "group-1",
+  "notAdmin": false,
+  "detail": {
+    "accountId": "account-1",
+    "groupId": "group-1",
+    "group": {
+      "id": "group-1",
+      "name": "Harbour Crew",
+      "groupDescription": "",
+      "memberCount": 0,
+      "updatedAt": 0,
+      "customPermissions": false
+    }
+  },
+  "droppedUserIds": [
+    "user-9"
+  ],
+  "membersUnchecked": false
+}''',
+
+  'adminGroupMembersQuery': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "membership": "inherited",
+  "query": "wren",
+  "page": 2
+}''',
+
+  'adminGroupMembersPage': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "membership": "direct",
+  "query": "",
+  "page": 1,
+  "pageSize": 30,
+  "total": 1,
+  "direct": 2,
+  "inherited": 1,
+  "items": [
+    {
+      "id": "user-1",
+      "name": "Wren Abernathy",
+      "email": "",
+      "role": "",
+      "direct": false,
+      "viaGroupIds": [
+        "group-2"
+      ]
+    }
+  ]
+}''',
+
+  'adminGroupMember': r'''
+{
+  "id": "user-1",
+  "name": "Wren Abernathy",
+  "email": "",
+  "role": "",
+  "direct": true,
+  "viaGroupIds": []
+}''',
+
+  'adminGroupMemberChange': r'''
+{
+  "accountId": "account-1",
+  "groupId": "group-1",
+  "userIds": [
+    "user-1"
+  ]
+}''',
+
   'automationList': r'''
 {
   "available": true,
@@ -9755,12 +12239,126 @@ const Map<String, String> protocolGoldens = <String, String>{
   "notes": false,
   "mentions": false,
   "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
   "imageConversions": [],
   "compareModels": false,
   "quickPills": [],
   "voiceCall": false,
   "agentChat": true,
   "ownEffortControl": true
+}''',
+
+  'composerOptionsHermes': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": true,
+  "redirect": true,
+  "hermesPaths": true,
+  "hermesFiles": true,
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false
+}''',
+
+  'composerOptionsFolderQuery': r'''
+{
+  "folderId": "folder-kiln"
+}''',
+
+  'composerOptionsFolderTerminal': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false,
+  "folderTerminal": {
+    "id": "buildbox",
+    "name": "Build box"
+  }
+}''',
+
+  'composerOptionsFolderTerminalUnusable': r'''
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false,
+  "folderTerminal": {
+    "name": "Kiln box"
+  }
+}''',
+
+  'folderTerminal': r'''
+{
+  "id": "buildbox",
+  "name": "Build box"
 }''',
 
   'automationSummaryAgent': r'''

@@ -135,12 +135,43 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     /// behind. Sent only to a server known to read it.
     String? regenerationMessageId,
 
+    /// Asks the model to keep writing the answer [responseMessageId] already
+    /// is (Open WebUI's Continue Response): the request names it as
+    /// `assistant_message_id`, and the server appends to its stored output
+    /// rather than starting a new answer. Only a saved chat on a server that
+    /// stores its turns (0.9 and later) takes it, so it is never sent in the
+    /// older request shape.
+    bool continueAnswer = false,
+
+    /// Asks the server to hold this new question, rather than answer it
+    /// beside a reply still running in its chat (`queue`): Open WebUI 0.13.5
+    /// holds one only when asked. Sent only to a server known to read it, and
+    /// only in this send's first request. The server first moves the question
+    /// to the newest message below [parentId], so the caller must know that
+    /// no answer to it is stored there yet.
+    bool queueIfRunning = false,
+
     /// The session every request of this send goes as, captured here when
     /// null. Once another session has replaced it, nothing more is sent and
     /// the send ends as a stopped one does ([ChatCompletionStopped]).
     ApiAuthSnapshot? authSnapshot,
   }) async {
     final sender = authSnapshot ?? captureAuthSnapshot();
+    // Settings that could not be read say nothing of the account's choice,
+    // so the server's default counts only when they were read. A config
+    // read under way is waited for before the continuation check, which it
+    // can inform; the default itself is read where the request is built, so
+    // one learned while the send waited is the one it follows.
+    final followsServerMemory =
+        userSettings != null && memorySettingIn(userSettings) == null;
+    if (followsServerMemory) await _awaitBackendConfigReadIfUnknown();
+    if (continueAnswer &&
+        (responseMessageId == null ||
+            responseMessageId.isEmpty ||
+            _chatRequestMetadataFormat ==
+                _ChatRequestMetadataFormat.legacyPreV09)) {
+      throw const ContinueAnswerUnsupported();
+    }
     // Generate unique IDs
     final messageId =
         (responseMessageId != null && responseMessageId.isNotEmpty)
@@ -237,10 +268,15 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     // Whether the server reads [regenerationMessageId] or passes it on to
     // the provider is its version's to say. The version is the server's, the
     // same for every account, so the read is not bound to [sender].
-    if (regenerationMessageId != null) await _readServerVersionIfUnknown();
+    if (regenerationMessageId != null || queueIfRunning) {
+      await _readServerVersionIfUnknown();
+    }
     var includeClientModelFields = _sendsClientModelFields ?? true;
     // Another send can learn the version while this one waits on its refusal.
     final versionUnknown = _sendsClientModelFields == null;
+    // A request sent again follows a refusal of the first, which may have
+    // stored the answer by then.
+    var askToQueue = queueIfRunning && _queuesMessages == true;
 
     Future<Response<ResponseBody>> postWithMetadataFormat(
       _ChatRequestMetadataFormat metadataFormat,
@@ -286,9 +322,13 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         regenerationMessageId: _holdsMessages == true
             ? regenerationMessageId
             : null,
+        continuedMessageId: continueAnswer ? messageId : null,
+        queue: askToQueue,
         metadataFormat: metadataFormat,
         includeClientModelFields: includeClientModelFields,
+        memoryDefault: followsServerMemory && _memoryDefault == true,
       );
+      askToQueue = false;
 
       _traceApi(
         'sendMessageSession: posting to /api/chat/completions '
@@ -368,6 +408,12 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       final shouldRetryWithLegacy =
           metadataFormat == _ChatRequestMetadataFormat.modernV09 &&
           _refusesRequestField(error, const ['user_message']);
+      // An older server has nothing stored to append to: the answer it
+      // would write in the older shape is a new one.
+      if (shouldRetryWithLegacy && continueAnswer) {
+        _chatRequestMetadataFormat = _ChatRequestMetadataFormat.legacyPreV09;
+        throw const ContinueAnswerUnsupported();
+      }
       // A server whose version is not known yet may be one that passes these
       // on to a provider that refuses them.
       final shouldRetryWithoutClientModelFields =
@@ -376,6 +422,11 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
           versionUnknown &&
           _refusesRequestField(error, const ['model_item', 'tool_servers']);
 
+      // A continued answer's saved copy is the answer as it was before, and
+      // finished: never a reply to recover. The refusal is the outcome.
+      if (continueAnswer && !shouldRetryWithoutClientModelFields) {
+        throw ChatCompletionHttpException(status, error, viaTether: viaTether);
+      }
       if (!shouldRetryWithLegacy && !shouldRetryWithoutClientModelFields) {
         return _recoverSavedReplyOrThrow(
           status: status,
@@ -412,6 +463,13 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
 
       if (status < 200 || status >= 300) {
         final retryError = await _decodeChatCompletionError(resp);
+        if (continueAnswer) {
+          throw ChatCompletionHttpException(
+            status,
+            retryError,
+            viaTether: viaTether,
+          );
+        }
         return _recoverSavedReplyOrThrow(
           status: status,
           error: retryError,
@@ -643,8 +701,9 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
 
   /// Merges several answers to one prompt into a single response.
   ///
-  /// `POST /api/v1/tasks/moa/completions` with exactly
-  /// `{model, prompt, responses, stream: true}`, as Open WebUI's own client
+  /// `POST /api/v1/tasks/moa/completions`
+  /// (`/api/v1/system_model/moa/completions` from Open WebUI 0.14.0) with
+  /// exactly `{model, prompt, responses, stream: true}`, as Open WebUI's own client
   /// sends it, answered as an SSE text stream that the chat parser reads. It is
   /// never a chat completion: a server without the endpoint says so with
   /// [MoaCompletionUnavailable] and nothing is generated in its place.
@@ -656,7 +715,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   }) async {
     final cancelToken = CancelToken();
     final resp = await _dio.post<ResponseBody>(
-      '/api/v1/tasks/moa/completions',
+      await _systemModelPath('moa'),
       data: <String, dynamic>{
         'model': model,
         'prompt': prompt,
@@ -699,7 +758,8 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     );
   }
 
-  /// POST `/api/v1/tasks/title/completions`: a title for a chat that begins
+  /// POST `/api/v1/tasks/title/completions`
+  /// (`/api/v1/system_model/title/completions` from Open WebUI 0.14.0): a title for a chat that begins
   /// with [messages], or null when the server makes none, such as with title
   /// generation turned off. Read as Open WebUI's web client reads it.
   Future<String?> generateChatTitle({
@@ -709,7 +769,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     final title = (await _generateTaskJson(
-      '/api/v1/tasks/title/completions',
+      await _systemModelPath('title'),
       model: model,
       messages: messages,
       chatId: chatId,
@@ -727,7 +787,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     final tags = (await _generateTaskJson(
-      '/api/v1/tasks/tags/completions',
+      await _systemModelPath('tags'),
       model: model,
       messages: messages,
       chatId: chatId,
@@ -786,7 +846,8 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   // === Tasks control (parity with Web client) ===
   Future<void> stopTask(String taskId) => stopTaskRaw(taskId);
 
-  /// POST `/api/tasks/stop/{id}`, which only an administrator may ask. Sent
+  /// POST `/api/tasks/stop/{id}` (`/api/v1/runs/{id}/cancel` from Open WebUI
+  /// 0.14.0), which only an administrator may ask. Sent
   /// with [authSnapshot], it goes only while that session is the current
   /// one. Throws [TaskStopNotAcknowledged] when the server holds no such
   /// task, and the request's error when it refuses the stop.
@@ -795,7 +856,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     final response = await _dio.post(
-      '/api/tasks/stop/$taskId',
+      _runCancelPath(taskId),
       options: _withAuthSnapshot(Options(), authSnapshot),
     );
     // A task the server does not hold is answered with HTTP 200 and
@@ -810,8 +871,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
 
   Future<void> stopTasksByChat(String chatId) async {
     try {
-      final encodedChatId = Uri.encodeComponent(chatId);
-      await _dio.post('/api/tasks/chat/$encodedChatId/stop');
+      await _dio.post(_chatRunsCancelPath(Uri.encodeComponent(chatId)));
     } catch (e) {
       rethrow;
     }
@@ -836,10 +896,12 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
             _ApiServiceBase._temporaryChatResumeRecheck) {
       return null;
     }
+    final path = await _chatRunsPath(Uri.encodeComponent(chatId), '/resume');
+    final askedRuns = _servesRuns == true;
     final Response<dynamic> resp;
     try {
       resp = await _dio.post(
-        '/api/tasks/chat/${Uri.encodeComponent(chatId)}/resume',
+        path,
         data: <String, dynamic>{'session_id': sessionId},
       );
     } on DioException catch (e) {
@@ -855,14 +917,18 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       // Any other unknown route: a server, or a proxy before it, without
       // the endpoint (older servers match the GET route and answer 405).
       if (status == 404 || status == 405) {
-        _temporaryChatResumeUnsupportedAt = DateTime.now();
+        // Not when the server was found to have run routes while the older
+        // one was out: the next resume asks those.
+        if (askedRuns == (_servesRuns == true)) {
+          _temporaryChatResumeUnsupportedAt = DateTime.now();
+        }
         return null;
       }
       rethrow;
     }
     final data = resp.data;
     if (data is! Map) return null;
-    final rawTaskIds = data['task_ids'];
+    final rawTaskIds = data['run_ids'] ?? data['task_ids'];
     final rawStreams = data['streams'];
     return TemporaryChatResume(
       taskIds: rawTaskIds is List
@@ -878,7 +944,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   }
 
   Future<List<String>> getTaskIdsByChat(String chatId) async {
-    final resp = await _dio.get('/api/tasks/chat/$chatId');
+    final resp = await _dio.get(await _chatRunsPath(chatId));
     return _chatTaskIds(resp.data, chatId);
   }
 
@@ -900,14 +966,15 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     );
     final data = response.data;
     if (data is! Map) return const <String>[];
-    final rawTaskIds = data['task_ids'];
+    final rawTaskIds = data['run_ids'] ?? data['task_ids'];
+    final rawTaskId = data['run_id'] ?? data['task_id'];
     final taskIds = rawTaskIds is List
         ? rawTaskIds
               .map((value) => value?.toString().trim() ?? '')
               .where((value) => value.isNotEmpty)
-        : data['task_id'] == null
+        : rawTaskId == null
         ? const Iterable<String>.empty()
-        : <String>[data['task_id'].toString().trim()]
+        : <String>[rawTaskId.toString().trim()]
               .where((value) => value.isNotEmpty);
     return taskIds.toSet().toList(growable: false);
   }

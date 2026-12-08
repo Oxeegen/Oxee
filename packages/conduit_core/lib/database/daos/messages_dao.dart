@@ -36,6 +36,14 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return (_forChat(chatId)).get();
   }
 
+  /// The ids of [chatId]'s stored messages.
+  Future<Set<String>> idsForChat(String chatId) async {
+    final query = selectOnly(messages)
+      ..addColumns([messages.id])
+      ..where(messages.chatId.equals(chatId));
+    return {for (final row in await query.get()) row.read(messages.id)!};
+  }
+
   /// Total characters of stored message JSON for [chatId], 0 when it has no
   /// rows. Sizes a chat without decoding any message.
   Future<int> payloadLengthForChat(String chatId) async {
@@ -173,13 +181,19 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
 
   /// Ends an assistant placeholder whose request a Stop kept from being sent:
   /// not streaming, done, its content as it is.
+  ///
+  /// [keepDirty] leaves the row's `dirty` as it is, for a row whose words may
+  /// still be owed to the server: clearing it would let a pull's older copy
+  /// win the merge over them.
   Future<bool> markAssistantStopped({
     required String chatId,
     required String messageId,
+    bool keepDirty = false,
   }) {
     return _updateAssistantPayload(
       chatId: chatId,
       messageId: messageId,
+      keepDirty: keepDirty,
       mutate: (payload) {
         payload
           ..['isStreaming'] = false
@@ -272,17 +286,21 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
   Future<bool> markAssistantCompletionRefused({
     required String chatId,
     required String messageId,
-    required ChatMessageError error,
+    required ChatMessageError? error,
   }) {
     return _updateAssistantPayload(
       chatId: chatId,
       messageId: messageId,
       mutate: (payload) {
         final metadata = _asJsonMap(payload['metadata']);
+        if (error == null) {
+          payload.remove('error');
+        } else {
+          payload['error'] = error.toJson();
+        }
         payload
           ..['isStreaming'] = false
           ..['done'] = true
-          ..['error'] = error.toJson()
           ..['metadata'] = <String, dynamic>{
             ...metadata,
             'completionRefused': true,
@@ -313,6 +331,7 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     required String chatId,
     required String messageId,
     required void Function(Map<String, dynamic> payload) mutate,
+    bool keepDirty = false,
   }) {
     return transaction(() async {
       final existing = await _messageById(chatId, messageId);
@@ -330,7 +349,7 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       )..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId))).write(
         MessagesCompanion(
           payload: Value(jsonEncode(payload)),
-          dirty: const Value(false),
+          dirty: keepDirty ? const Value.absent() : const Value(false),
         ),
       );
       return true;
@@ -661,8 +680,11 @@ LIMIT ?
         createdAt: row.createdAt,
         orderIndex: orderIndex,
         payload: jsonEncode(
-          withStoredTetherRecord(
-            withStoredMessageMeta(row.payload, existing?.payload),
+          withStoredContextSummary(
+            withStoredTetherRecord(
+              withStoredMessageMeta(row.payload, existing?.payload),
+              existing?.payload,
+            ),
             existing?.payload,
           ),
         ),

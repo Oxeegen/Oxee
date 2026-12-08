@@ -143,9 +143,6 @@ Future<int> _run(List<String> args) async {
     ..redactExactly(<String>[config.sessionToken, config.masterKey])
     ..attachFile(RotatingLogFile(Directory(directories.paths.logs)));
   DebugLogger.sink = DaemonLogSink(log);
-  if (!installModelLogoCatalog()) {
-    log.info('no model logo catalog; direct models show their initials');
-  }
 
   final server = DaemonServer(
     config: config,
@@ -169,6 +166,10 @@ Future<int> _run(List<String> args) async {
   stdout.writeln(jsonEncode(<String, Object>{'ready': true, 'port': port}));
   await stdout.flush();
 
+  if (!installModelLogoCatalog()) {
+    log.info('no model logo catalog; direct models show their initials');
+  }
+
   // After the port is published, deliberately. The core reads a database and
   // a secure store off disk, and the app should not be kept waiting on that
   // before it can open a window -- `servers.*` and `auth.*` answer
@@ -177,11 +178,14 @@ Future<int> _run(List<String> args) async {
   try {
     server.attachCore(
       await CoreRuntime.start(
-        config: config,
-        directories: directories,
-        log: log,
+        host: await openDesktopCoreHost(
+          config: config,
+          directories: directories,
+        ),
+        policy: desktopCorePolicy,
       ),
     );
+    log.info('core runtime ready');
   } on SecureStoreCorruptException catch (error) {
     // The one startup failure that must not degrade quietly: continuing with
     // an empty store would show onboarding to a signed-in user and look like

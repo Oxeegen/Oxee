@@ -2990,6 +2990,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "V tomto priečinku možno použiť iba {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Pripojiť",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -3241,7 +3251,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Zdieľať...",
+  "shareSystemSheet": "Zdieľať…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -5290,6 +5300,8 @@
   "hermesConversationsTitle": "Konverzácie",
   "hermesBotsTitle": "Boti",
   "hermesConversationsLoadError": "Konverzácie Oxee Hermes sa nepodarilo načítať.\nSkontrolujte pripojenie v časti Nastavenia → Oxee Hermes.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Toto pripojenie Oxee Hermes nevie prehľadávať obsah četov, preto sa hľadá len v názvoch četov.",
+  "hermesSearchTitlesOnlyUnreachable": "Vyhľadávanie Oxee Hermes teraz nie je dostupné, preto sa hľadá len v názvoch už načítaných četov.",
   "hermesSchedulesLoading": "Načítavajú sa plány…",
   "hermesSchedulesUnavailable": "Plány nie sú k dispozícii",
   "hermesNoSchedulesYet": "Žiadne plány",
@@ -5482,6 +5494,8 @@
   "hermesAuthNative": "Natívne",
   "hermesAuthDashboard": "Nástenka",
   "hermesNativeSignIn": "Prihlásiť sa cez Oxee Hermes",
+  "hermesSwitchToNativeSignIn": "Prepnúť na Prihlásiť sa cez Oxee Hermes",
+  "hermesNativeSignInOffer": "Tento server ponúka aj Prihlásiť sa cez Oxee Hermes, ktoré sa pripája priamo, nie cez stránku nástenky. Prihlásite sa ešte raz; čety a nastavenia tohto pripojenia zostanú.",
   "hermesDashboardSignIn": "Otvoriť prihlásenie do nástenky",
   "hermesGatewayAccessHeaders": "Prístupové hlavičky brány",
   "hermesGatewayAccessHeadersHelp": "Voliteľné hlavičky pre chránenú nástenku Oxee Hermes.",
@@ -5621,8 +5635,10 @@
   "markdownShowLess": "Zobraziť menej",
   "voiceBargeIn": "Skákať do reči",
   "voiceBargeInDescription": "Počúva aj počas toho, ako asistent hovorí, takže ho môžete prerušiť.",
+  "voiceBargeInDeviceOnlyDescription": "Vyžaduje rozpoznávanie reči v zariadení.",
   "voiceCallSpeakerOn": "Zapnúť reproduktor",
   "voiceCallSpeakerOff": "Vypnúť reproduktor",
+  "voiceCallStopSpeaking": "Zastaviť hovorenie",
   "colorScheme": "Farebná schéma",
   "channelEmptyHint": "Vytvorte kanál a začnite skupinovú konverzáciu.",
   "passwordChangeDescription": "Aktualizovať heslo účtu",
@@ -7339,5 +7355,188 @@
   "knowledgeBaseEntire": "Celá znalostná báza",
   "@knowledgeBaseEntire": {
     "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
-  }
+  },
+  "chatBackendSignInRequired": "Prihláste sa do {backend} a skúste to znova.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Oxee Hermes nie je nastavený. Pripojte ho v časti Nastavenia → Oxee Hermes a skúste to znova.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "Tento model už nie je k dispozícii. Vyberte iný model a skúste to znova.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Oxee Hermes je vypnutý. Zapnite ho v časti Nastavenia → Oxee Hermes a skúste to znova.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Nástroj vyžaduje schválenie: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "Zamietnuté: {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Zobraziť výsledok: {name}",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "Pripravuje sa {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "Vykonáva sa {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "Nedokončené: {name}",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "Zlyhalo: {name}",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "Spúšťa sa {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "Použité: {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Podrobnosti",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Vstup",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Zobraziť všetko ({count, plural, one{{count} znak} few{{count} znaky} many{{count} znaku} other{{count} znakov}})",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "Ukážka bude k dispozícii po dokončení odpovede.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Vložený výstup",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "Ukážka vloženého výstupu sa načíta na požiadanie.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "Vložená ukážka",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "Vložená ukážka sa načíta, keď ju budete potrebovať.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "Vložený obsah sa nepodarilo načítať.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "Vložený obsah sa nepodarilo načítať (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "Ukážka HTML",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "Ukážka SVG",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "Načítať ukážku SVG",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Oxee Hermes prijíma súbory len vo svojich vlastných chatoch.",
+  "hermesFilesOnlyForHermesModels": "Súbory pridané pre Oxee Hermes idú len do Oxee Hermes. Vyberte model Oxee Hermes alebo ich odstráňte.",
+  "labsTitle": "Laboratórium",
+  "labsArchivedChats": "Natívne archivované chaty",
+  "labsFooter": "Vyskúšajte natívne verzie niektorých obrazoviek. Môžu sa zmeniť alebo zmiznúť. Relácie Oxee Hermes majú vlastný zoznam Archivované.",
+  "labsChatList": "Natívny zoznam chatov",
+  "labsChatListFooter": "Tento zoznam chatov je nový. Jeho história Oxee Hermes zatiaľ nemá „Naplánovaní agenti“, „Boti“, „Miestnosti“ ani „Prepnúť pripojenie“; vypnutím ich vrátite. Kým je Oxee Hermes vaším jediným backendom, bočný panel zostáva bez zmeny.",
+  "chatListSectionExpanded": "Rozbalené",
+  "chatListSectionCollapsed": "Zbalené",
+  "archivedChatsEmpty": "Žiadne archivované chaty",
+  "chatShowEarlier": "Zobraziť staršie",
+  "chatShowEarlierFailed": "Staršie správy sa nepodarilo načítať. Skúste to znova.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "Pamäte sú na tomto serveri vypnuté.",
+  "ttsVoiceRequiresNetwork": "Vyžaduje sieť",
+  "voiceCallPowerSaveBlocked": "Úsporný režim môže blokovať rozpoznávanie reči v zariadení. Vypnite úsporný režim alebo prepnite prevod reči na text na Server."
 }

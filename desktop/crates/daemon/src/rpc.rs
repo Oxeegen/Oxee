@@ -27,7 +27,7 @@
 //! the tokio runtime the client was started on.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use futures_util::{Sink, SinkExt as _, StreamExt as _};
 use rand::Rng as _;
@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::{interval, sleep_until, timeout};
+use tokio::time::{Instant, interval, sleep_until, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
@@ -103,13 +103,17 @@ impl RpcConfig {
             reconnect_base: Duration::from_millis(250),
             reconnect_cap: Duration::from_secs(8),
             unavailable_budget: Duration::from_secs(30),
-            unavailable_step: Duration::from_millis(250),
+            unavailable_step: Duration::from_millis(50),
         }
     }
 }
 
 impl RpcConfig {
-    /// `system.handshake`'s params.
+    /// `system.handshake`'s params. The time zone is read from the system
+    /// for each handshake (each connect and reconnect), as the web reads the
+    /// browser's on each load: a zone changed while the app runs goes with
+    /// the next one. The daemon tells the signed-in Open WebUI account's
+    /// server.
     pub fn handshake_request(&self) -> HandshakeRequest {
         HandshakeRequest {
             protocol_version: self.protocol_version.clone(),
@@ -121,6 +125,7 @@ impl RpcConfig {
                 _ => WindowKind::Main,
             },
             locale: self.locale.clone(),
+            time_zone: iana_time_zone::get_timezone().ok(),
         }
     }
 
@@ -585,7 +590,7 @@ impl Connection {
         loop {
             let wake = until.unwrap_or_else(|| Instant::now() + Duration::from_secs(3600));
             tokio::select! {
-                _ = sleep_until(wake.into()), if until.is_some() => return Idle::Elapsed,
+                _ = sleep_until(wake), if until.is_some() => return Idle::Elapsed,
                 changed = self.endpoint.changed() => {
                     if changed.is_err() {
                         return Idle::Shutdown;
@@ -671,7 +676,7 @@ impl Connection {
             };
         }
         let mut early: Vec<Value> = vec![];
-        let deadline = tokio::time::Instant::now() + self.config.connect_timeout;
+        let deadline = Instant::now() + self.config.connect_timeout;
         let reply = loop {
             let next = match tokio::time::timeout_at(deadline, stream.next()).await {
                 Err(_) => {

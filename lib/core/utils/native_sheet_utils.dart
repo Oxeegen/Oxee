@@ -235,6 +235,7 @@ class NativeProfileRootVisibility {
     this.showChatDataControls = false,
     this.showNotificationsWithoutAccount = false,
     this.showLibreChatPersonalization = false,
+    this.showLabs = false,
   });
 
   final bool showCalendar;
@@ -252,6 +253,10 @@ class NativeProfileRootVisibility {
   /// it.
   final bool showLibreChatPersonalization;
 
+  /// Labs, where the person chooses native screens: only where they are
+  /// offered, a build with them on an iPhone.
+  final bool showLabs;
+
   @override
   bool operator ==(Object other) =>
       other is NativeProfileRootVisibility &&
@@ -262,7 +267,8 @@ class NativeProfileRootVisibility {
       other.showChatDataControls == showChatDataControls &&
       other.showNotificationsWithoutAccount ==
           showNotificationsWithoutAccount &&
-      other.showLibreChatPersonalization == showLibreChatPersonalization;
+      other.showLibreChatPersonalization == showLibreChatPersonalization &&
+      other.showLabs == showLabs;
 
   @override
   int get hashCode => Object.hash(
@@ -273,6 +279,7 @@ class NativeProfileRootVisibility {
     showChatDataControls,
     showNotificationsWithoutAccount,
     showLibreChatPersonalization,
+    showLabs,
   );
 }
 
@@ -453,6 +460,16 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
       NativeSheetSectionConfig(
         footer: l10n.profileAdvancedFooter,
         items: advancedItems,
+      ),
+    if (visibility.showLabs)
+      NativeSheetSectionConfig(
+        items: [
+          NativeSheetItemConfig(
+            id: NativeSheetRoutes.labs,
+            title: l10n.labsTitle,
+            sfSymbol: 'flask',
+          ),
+        ],
       ),
     // About and the ways to support the app share a group, so the list
     // ends on two groups rather than three thin ones.
@@ -1486,6 +1503,9 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
     value: l10n.ttsPreviewText,
   );
 
+  final bargeInUnavailable =
+      appSettings.sttPreference == SttPreference.serverOnly;
+
   final sttItems = <NativeSheetItemConfig>[
     sttSegment,
     // Android's recognizer takes a locale of its own; iOS's follows the
@@ -1508,10 +1528,13 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
     NativeSheetItemConfig(
       id: 'voice-barge-in',
       title: l10n.voiceBargeIn,
-      subtitle: l10n.voiceBargeInDescription,
+      subtitle: bargeInUnavailable
+          ? l10n.voiceBargeInDeviceOnlyDescription
+          : l10n.voiceBargeInDescription,
       sfSymbol: 'waveform',
       kind: NativeSheetItemKind.toggle,
-      value: appSettings.voiceBargeInEnabled,
+      value: bargeInUnavailable ? false : appSettings.voiceBargeInEnabled,
+      disabled: bargeInUnavailable,
     ),
   ];
 
@@ -2177,6 +2200,9 @@ const nativeMemoryNewContentId = 'memory-new-content';
 const nativeMemoryNewTypeId = 'memory-new-type';
 const nativeMemoryNewPathId = 'memory-new-path';
 const nativeMemoryNewSaveId = 'memory-new-save';
+
+/// Reads the memory list again after it could not be read.
+const nativeMemoryRetryId = 'memory-retry';
 
 /// Prefixes of the Advanced rows of one memory's page, which save its type
 /// and path as they change; the memory id follows, URI-encoded.

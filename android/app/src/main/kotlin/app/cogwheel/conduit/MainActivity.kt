@@ -525,6 +525,7 @@ class MainActivity : FlutterFragmentActivity() {
     private lateinit var realtimeAudioBridge: RealtimeAudioBridge
     private lateinit var imageGalleryBridge: ImageGalleryBridge
     private lateinit var userCertificatesBridge: UserCertificatesBridge
+    private lateinit var nativeScreenBridge: NativeScreenBridge
     private lateinit var pushBridge: PushBridge
     private lateinit var telecomCallBridge: TelecomCallBridge
 
@@ -533,7 +534,14 @@ class MainActivity : FlutterFragmentActivity() {
     private val browserAuthBridge = BrowserAuthBridge(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        reconcileInterruptedShareImportIfNeeded()
+        val action = intent?.action
+        if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
+            reconcileInterruptedShareImportIfNeeded()
+        } else {
+            PendingShareImportRuntime.executor.execute {
+                reconcileInterruptedShareImportIfNeeded()
+            }
+        }
         sanitizeLaunchIntent(intent)?.let { setIntent(it) }
         PushBridge.captureLaunchIntent(this, intent, isRecreated = savedInstanceState != null)
         enableEdgeToEdge()
@@ -643,6 +651,8 @@ class MainActivity : FlutterFragmentActivity() {
         imageGalleryBridge.setup(flutterEngine)
         userCertificatesBridge = UserCertificatesBridge()
         userCertificatesBridge.setup(flutterEngine)
+        nativeScreenBridge = NativeScreenBridge()
+        nativeScreenBridge.setup(flutterEngine)
         pushBridge = PushBridge(this)
         pushBridge.setup(flutterEngine)
         telecomCallBridge = TelecomCallBridge(this)
@@ -787,6 +797,10 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        val action = intent.action
+        if (action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE) {
+            reconcileInterruptedShareImportIfNeeded()
+        }
         val sanitizedIntent = sanitizeLaunchIntent(intent) ?: intent
         setIntent(sanitizedIntent)
         super.onNewIntent(sanitizedIntent)
@@ -1173,6 +1187,7 @@ class MainActivity : FlutterFragmentActivity() {
         isInProgress: Boolean,
         errors: List<String> = emptyList()
     ): Boolean {
+        reconcileInterruptedShareImportIfNeeded()
         val began = pendingShareImports.begin(id) durableBegin@{
             val existingState = pendingShareState()
                 ?: return@durableBegin false
@@ -1636,6 +1651,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun pendingShareImportStatus(): Map<String, Any>? {
+        reconcileInterruptedShareImportIfNeeded()
         return pendingShareImports.locked statusLock@{
             val status = parsePendingShareImportStatusState(
                 pendingShareState()?.status
@@ -1832,6 +1848,9 @@ class MainActivity : FlutterFragmentActivity() {
         }
         if (::userCertificatesBridge.isInitialized) {
             userCertificatesBridge.dispose()
+        }
+        if (::nativeScreenBridge.isInitialized) {
+            nativeScreenBridge.dispose()
         }
         if (::pushBridge.isInitialized) {
             pushBridge.dispose()

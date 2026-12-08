@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A throwaway local Open WebUI 0.13.4 with a fake model and synthetic seed
+# A throwaway local Open WebUI 0.13.5 with a fake model and synthetic seed
 # data, for the daemon's live tests and the desktop app's E2E passes.
 #
 #   tool/local_owui/owui.sh setup          venv with open-webui (once, ~5 min)
@@ -18,6 +18,10 @@
 #                                          from the site at URL (media_site.py)
 #                                          and the server, and diagrams
 #                                          (media_chat.py), its ids into DIR
+#   tool/local_owui/owui.sh many-chats     1,200 more chats (200 archived, 20
+#                                          pinned) and 30 folders in three
+#                                          levels, for measuring the chat list
+#                                          (many_chats.py); once per seed
 #   tool/local_owui/owui.sh tool-permissions on|off
 #                                          auto tool permissions on, or back as
 #                                          they were (tool_permissions.py)
@@ -55,7 +59,7 @@
 #
 #   CONDUIT_DEV_CACHE    the cache root (~/Library/Caches/conduit-dev on
 #                        macOS, ${XDG_CACHE_HOME:-~/.cache}/conduit-dev elsewhere)
-#   CONDUIT_OWUI_VENV    the venv (default $CONDUIT_DEV_CACHE/owui-0.13.4)
+#   CONDUIT_OWUI_VENV    the venv (default $CONDUIT_DEV_CACHE/owui-0.13.5)
 #   CONDUIT_OWUI_PYTHON  a CPython 3.11 for setup (default: uv's, then
 #                        python3.11 on PATH)
 #   CONDUIT_OWUI_ENV     the env file seed writes and the tests read
@@ -65,7 +69,7 @@
 # ever deleted: reset moves the old data into $CONDUIT_OWUI_DIR/old/.
 set -euo pipefail
 
-OWUI_VERSION=0.13.4
+OWUI_VERSION=0.13.5
 TOOL_DIR=$(cd "$(dirname "$0")" && pwd)
 
 if [ "$(uname -s)" = Darwin ]; then
@@ -526,6 +530,27 @@ media() {
     --site "$ARG2" --out "$ARG1"
 }
 
+many_chats() {
+  need_venv
+  if [ -f "$STATE/many_chats" ]; then
+    echo "already added; '$0 reset' starts over"
+    return
+  fi
+  # A run that stopped part way left some of its folders and chats, which a
+  # second run would add to or trip over: only a reset starts clean.
+  if [ -f "$STATE/many_chats.unfinished" ]; then
+    echo "an earlier run stopped part way; '$0 reset' starts over" >&2
+    exit 1
+  fi
+  if ! alive server || [ ! -f "$ENV_FILE" ]; then
+    echo "not running or not seeded: run '$0 up' first" >&2
+    exit 1
+  fi
+  date -u +%FT%TZ > "$STATE/many_chats.unfinished"
+  "$VENV/bin/python" -I "$TOOL_DIR/many_chats.py" --env-file "$ENV_FILE" --data "$DATA"
+  mv "$STATE/many_chats.unfinished" "$STATE/many_chats"
+}
+
 tool_permissions() {
   need_venv
   if [ "$ARG1" != on ] && [ "$ARG1" != off ]; then
@@ -654,12 +679,13 @@ case $command in
   chat) chat ;;
   showcase) showcase ;;
   media) media ;;
+  many-chats) many_chats ;;
   peer) peer ;;
   tool-permissions) tool_permissions ;;
   two-step) two_step ;;
   proxy) proxy ;;
   *)
-    sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'
     exit 64
     ;;
 esac

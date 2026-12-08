@@ -1038,8 +1038,8 @@ void main() {
   });
 
   // After a password change: signed in again as the same user, the account
-  // keeps its settings, but not chats cached under the old session.
-  test("the plain logout deletes the account's chats and keeps the account",
+  // finds its settings, chats, drafts, notes and unsent changes as they were.
+  test("the plain logout keeps the account and what is stored for it",
       () async {
     final storage = _Storage();
     final isolation = _RecordingIsolation();
@@ -1089,17 +1089,18 @@ void main() {
 
     await container.read(authStateManagerProvider.notifier).logout();
 
-    check(isolation.purgedKeepingRecord).deepEquals(['account-a']);
+    check(isolation.purgedKeepingRecord).isEmpty();
     check(isolation.purged).isEmpty();
     verifyNever(() => storage.removeAccount(any()));
-    // Its posted notifications go too, as with any sign-out.
+    // Its posted notifications go, as with any sign-out.
     check(signedOut).deepEquals(['account-a']);
   });
 
-  test('the plain logout deletes the chats of the account stored as active '
-      'while the one in use loads', () async {
+  test('the plain logout signs out of the account stored as active while '
+      'the one in use loads', () async {
     final storage = _Storage();
     final isolation = _RecordingIsolation();
+    final signedOut = <String?>[];
     when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => _tokenA);
     when(() => storage.getLocalUserWithAvatar())
         .thenAnswer((_) async => _userA);
@@ -1132,6 +1133,7 @@ void main() {
           (ref) => Completer<ServerConfig?>().future,
         ),
         openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
+        hostSignedOutProvider.overrideWithValue(signedOut.add),
       ],
     );
     addTearDown(container.dispose);
@@ -1140,17 +1142,19 @@ void main() {
 
     await container.read(authStateManagerProvider.notifier).logout();
 
-    check(isolation.purgedKeepingRecord).deepEquals(['account-a']);
+    check(signedOut).deepEquals(['account-a']);
+    check(isolation.purgedKeepingRecord).isEmpty();
     check(isolation.purged).isEmpty();
     verifyNever(() => storage.removeAccount(any()));
   });
 
   // A switch invalidates the account in use, which keeps the one it left
   // as its value until the next resolves.
-  test('the plain logout deletes the chats of the account stored as active '
-      'while the one in use refreshes', () async {
+  test('the plain logout signs out of the account stored as active while '
+      'the one in use refreshes', () async {
     final storage = _Storage();
     final isolation = _RecordingIsolation();
+    final signedOut = <String?>[];
     when(() => storage.getAuthTokenStrict()).thenAnswer((_) async => _tokenA);
     when(() => storage.getLocalUserWithAvatar())
         .thenAnswer((_) async => _userA);
@@ -1185,6 +1189,7 @@ void main() {
         apiServiceProvider.overrideWithValue(null),
         activeServerProvider.overrideWith((ref) async => selected),
         openWebUiAccountStorageIsolationProvider.overrideWith(() => isolation),
+        hostSignedOutProvider.overrideWithValue(signedOut.add),
       ],
     );
     addTearDown(container.dispose);
@@ -1202,7 +1207,8 @@ void main() {
     check(container.read(activeServerProvider).value?.id).equals('account-a');
     await container.read(authStateManagerProvider.notifier).logout();
 
-    check(isolation.purgedKeepingRecord).deepEquals(['account-b']);
+    check(signedOut).deepEquals(['account-b']);
+    check(isolation.purgedKeepingRecord).isEmpty();
   });
 
   test('a sign-out overtaken by a switch leaves the account now in use', () async {
@@ -1384,7 +1390,45 @@ Future<AuthState> _settledAuth(ProviderContainer container) async {
   }
 }
 
-final class _Storage extends Mock implements OptimizedStorageService {}
+final class _Storage extends Mock implements OptimizedStorageService {
+  /// The sign-out's clear, as storage's live path makes it: the marker set,
+  /// the account in use cleared unless a newer session owns it (through
+  /// [clearActiveAccountAuthDataIf], which each test stubs), and the marker
+  /// cleared unless that threw.
+  @override
+  Future<SignOutSessionResult> signOutSession({
+    required String? accountId,
+    required String? token,
+    required bool Function() newerSessionCommitted,
+    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function() retireMarker,
+    bool Function()? markerFound,
+    String? serverId,
+    Future<bool>? webViewPurge,
+    bool byIdIfNotFound = true,
+  }) async {
+    await markIncomplete();
+    try {
+      final cleared = await clearActiveAccountAuthDataIf(
+        canClear: () => !newerSessionCommitted(),
+      );
+      await retireMarker();
+      return (inUse: cleared, token: token, error: null);
+    } catch (error) {
+      return (inUse: true, token: token, error: error);
+    }
+  }
+
+
+  /// The crash recovery's clear, as storage makes it: every saved sign-in
+  /// cleared ([clearAuthData], which each test stubs) while [canClear] says
+  /// the marker is still set.
+  @override
+  Future<bool> clearAuthDataIf({required bool Function() canClear}) {
+    if (!canClear()) return Future.value(false);
+    return clearAuthData().then((_) => true);
+  }
+}
 
 /// Counts the closes of the account database a park asks for.
 final class _RecordingDatabaseManager extends DatabaseManager {

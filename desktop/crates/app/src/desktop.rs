@@ -270,8 +270,15 @@ pub fn install(urls: UrlReceiver, hidden: bool, cx: &mut App) {
 // ── Links and "Open with" ──────────────────────────────────────────────────
 
 /// What `on_open_urls` brought: links and files are queued, the rest is
-/// logged and dropped.
+/// logged and dropped. Nothing at all is a second launch with nothing to
+/// open (Windows, Linux): the app comes forward, as from the Dock.
 pub fn handle_urls(urls: Vec<String>, cx: &mut App) {
+    if urls.is_empty() {
+        if cx.has_global::<AppState>() {
+            show_main(cx);
+        }
+        return;
+    }
     let incoming = deep_link::classify(&urls);
     for ignored in &incoming.ignored {
         log::info!("ignored a link: {}", deep_link::redacted(ignored));
@@ -322,6 +329,7 @@ fn describe(request: &OpenRequest) -> &'static str {
     match request {
         OpenRequest::Share { .. } => "share",
         OpenRequest::Clipboard => "clipboard",
+        OpenRequest::SharedLink { .. } => "shared chat link",
         OpenRequest::Compose(_) => "new chat with content",
         OpenRequest::Chat { .. } => "chat",
         OpenRequest::NewChat { files, .. } if !files.is_empty() => "new chat with files",
@@ -368,6 +376,10 @@ fn dispatch(request: OpenRequest, cx: &mut App) {
                 log::info!("link to an unknown Settings tab; opening Settings");
             }
             crate::open_settings(resolved, cx);
+        }
+        OpenRequest::SharedLink { url } => {
+            show_main(cx);
+            crate::views::shared_link::open(url, false, cx);
         }
         OpenRequest::Chat { id } => {
             show_main(cx);
@@ -489,38 +501,57 @@ fn open_new_chat(
         owner,
     } = compose;
     show_main(cx);
-    let plan = open_files::plan(&files, open_files::file_size);
-    for path in &plan.skipped {
-        log::info!("open with: skipped a folder or missing file");
-        let _ = path;
-    }
-    let (too_many, too_large) = (plan.too_many, plan.too_large.clone());
     crate::with_main_view(cx, move |view, window, cx| {
+        // The account the request belongs to: its own, else the one in
+        // charge now. Its content never lands under another.
+        let owner = owner.or_else(|| {
+            Some(crate::shell::deep_link::ReadUnder(
+                view.stores.accounts.read(cx).scope_key(),
+            ))
+        });
         view.new_chat(false, window, cx);
-        // The new chat this request opened: what follows in the same batch
-        // (another link) may select something else before the write below.
-        let ticket = view.stores.navigation.read(cx).selection().clone();
         let pane = view.chat_pane.clone();
-        let content = NewChatContent {
-            text,
-            fresh,
-            paths: plan.accepted,
-            images,
-            context,
-            carried,
-            owner,
-        };
-        // After this update: the pane follows the new selection as it ends,
-        // and its draft switch empties the message box (a chat was open
-        // before), so the text goes in after that.
+        // Before the next request in the batch: one that moves on (a chat
+        // link) leaves this one's content nowhere, and one that starts over
+        // (the clipboard) takes the draft from it.
+        let ticket = pane.update(cx, |p, cx| {
+            p.take_new_chat_ticket(fresh, owner.as_ref(), cx)
+        });
+        // Looking at the files can wait on a network share (`\\server\share`):
+        // off the UI thread.
+        let planned = (!files.is_empty()).then(|| {
+            cx.background_executor()
+                .spawn(async move { open_files::plan(&files, open_files::file_size) })
+        });
+        // The draft switch empties the message box as this update ends
+        // (its event), so the content goes in after that, while the
+        // ticket holds.
         cx.spawn_in(window, async move |_, cx| {
+            let plan = match planned {
+                Some(planned) => planned.await,
+                None => open_files::OpenFilesPlan::default(),
+            };
+            for path in &plan.skipped {
+                log::info!("open with: skipped a folder or missing file");
+                let _ = path;
+            }
+            let (too_many, too_large) = (plan.too_many, plan.too_large);
+            let content = NewChatContent {
+                text,
+                fresh,
+                paths: plan.accepted,
+                images,
+                context,
+                carried,
+                owner,
+            };
             let _ = pane.update_in(cx, |p, window, cx| {
                 p.compose_new_chat(&ticket, content, window, cx)
             });
+            let _ = cx.update(|_, cx| refused_files(too_many, &too_large, cx));
         })
         .detach();
     });
-    refused_files(too_many, &too_large, cx);
 }
 
 /// `conduit://clipboard` (the widget's Clipboard): a new chat with the
@@ -964,8 +995,18 @@ pub fn main_visible(cx: &mut App) -> bool {
 
 /// "Close to menu bar": whether closing the main window only hides it.
 pub fn closes_to_menu_bar(cx: &App) -> bool {
-    cx.try_global::<AppState>()
-        .is_some_and(|s| s.settings.read(cx).prefs.desktop.close_to_menu_bar)
+    close_only_hides(
+        cfg!(target_os = "macos"),
+        cx.try_global::<AppState>()
+            .is_some_and(|s| s.settings.read(cx).prefs.desktop.close_to_menu_bar),
+    )
+}
+
+/// Whether a close only hides the main window: only where a menu-bar item
+/// brings it back (the Mac). Elsewhere the setting's row is hidden, and a
+/// saved "on" would leave a window nothing can show again.
+fn close_only_hides(has_menu_bar_item: bool, close_to_menu_bar: bool) -> bool {
+    has_menu_bar_item && close_to_menu_bar
 }
 
 /// Hides the main window (closing it with "Close to menu bar" on). The
@@ -1569,9 +1610,41 @@ fn main_chat(navigation: &crate::stores::navigation::NavigationStore) -> Option<
     navigation.selection().chat_id()
 }
 
+/// A Hermes session's chat (`local:hermes_<id>`) as the sidebar names it:
+/// a Bot Chat by its bot, as its header does, else the session's row
+/// title. None for any other chat, and while neither list knows it.
+fn hermes_chat_title(
+    chat_id: &str,
+    areas: &crate::stores::areas::AreasStore,
+    rooms: &crate::stores::hermes_rooms::HermesRoomsStore,
+) -> Option<String> {
+    let session = chat_id
+        .strip_prefix("local:hermes_")
+        .filter(|s| !s.is_empty())?;
+    if let Some(bot) = rooms.bot_of_session(session) {
+        let title = bot.title.trim();
+        if !title.is_empty() {
+            return Some(title.to_string());
+        }
+    }
+    // Its own title only: a row falls back to the chat's first words, and
+    // a notification carries nothing said in a chat.
+    areas
+        .hermes_session(session)
+        .and_then(crate::views::sidebar::hermes_session_own_title)
+}
+
 /// A chat's title, from the sidebar's list or an open chat.
 fn chat_title(chat_id: &str, cx: &App) -> Option<String> {
     let state = cx.try_global::<AppState>()?;
+    // The chat list holds no Hermes chats.
+    if let Some(title) = hermes_chat_title(
+        chat_id,
+        state.stores.areas.read(cx),
+        state.stores.hermes_rooms.read(cx),
+    ) {
+        return Some(title);
+    }
     if let Some(title) = state
         .stores
         .chat_list
@@ -2416,8 +2489,9 @@ pub fn on_tray_command(command: crate::shell::tray::TrayCommand, cx: &mut App) {
         }
         T::QuickAsk => show_quick_ask(cx),
         T::Settings => crate::open_settings(None, cx),
-        // As ⌘Q: a sheet down ends first, and unsaved notes are saved.
-        T::Quit => crate::views::sheet::quit(cx),
+        // As ⌘Q: a sheet down ends first, unsaved notes are saved, and the
+        // Admin Panel closes by its rule.
+        T::Quit => crate::quit_app(cx),
         T::ShowCall => {
             show_main(cx);
             cx.dispatch_action(&crate::actions::ShowCall);
@@ -2553,6 +2627,23 @@ pub fn menu_bar_item_visible(cx: &App) -> bool {
 }
 
 #[cfg(test)]
+mod close_to_menu_bar_tests {
+    use super::*;
+
+    /// Off the Mac there is no menu-bar item, so a "Close to the Menu Bar"
+    /// saved on (its row is hidden there) never hides the main window.
+    #[test]
+    fn only_a_menu_bar_item_makes_a_close_hide_the_window() {
+        assert!(close_only_hides(true, true), "the Mac keeps the setting");
+        assert!(!close_only_hides(true, false));
+        assert!(
+            !close_only_hides(false, true),
+            "a saved on hid the window where nothing can show it again"
+        );
+    }
+}
+
+#[cfg(test)]
 mod quick_ask_draft_tests {
     use super::*;
 
@@ -2619,7 +2710,8 @@ mod route_tests {
             cue: false,
             system_sound: false,
         });
-        let scratch = std::env::temp_dir().join(format!("conduit-route-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             install_without_services(cx);
             crate::stores::Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2690,7 +2782,8 @@ mod route_tests {
             cue: false,
             system_sound: false,
         });
-        let scratch = std::env::temp_dir().join(format!("conduit-held-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             install_without_services(cx);
             crate::stores::Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2776,6 +2869,120 @@ mod on_screen_tests {
 }
 
 #[cfg(test)]
+mod hermes_title_tests {
+    use conduit_protocol::{HermesBotDto, HermesBots, HermesSessionDto, HermesSessions};
+
+    use super::*;
+    use crate::stores::areas::AreasStore;
+    use crate::stores::hermes_rooms::HermesRoomsStore;
+
+    fn session(id: &str, title: &str) -> HermesSessionDto {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "chatId": format!("local:hermes_{id}"),
+            "title": title,
+        }))
+        .unwrap()
+    }
+
+    fn listed(sessions: Vec<HermesSessionDto>) -> AreasStore {
+        let mut areas = AreasStore::default();
+        areas.hermes = Some(HermesSessions {
+            sessions,
+            ..Default::default()
+        });
+        areas
+    }
+
+    fn roster(bots: Vec<HermesBotDto>) -> HermesRoomsStore {
+        let mut rooms = HermesRoomsStore::default();
+        rooms.bots = Some(HermesBots {
+            available: true,
+            bots,
+            ..Default::default()
+        });
+        rooms
+    }
+
+    /// The notification for chat `chat_id`'s finished answer, titled as
+    /// [`chat_title`] titles a Hermes chat open in no window.
+    fn notified(chat_id: &str, areas: &AreasStore, rooms: &HermesRoomsStore) -> String {
+        notify::notification(
+            NotificationKind::Ready,
+            chat_id,
+            hermes_chat_title(chat_id, areas, rooms).as_deref(),
+            &notify::Words {
+                untitled: "New Chat",
+                ready: "Answer ready",
+                failed: "Answer failed",
+            },
+        )
+        .title
+    }
+
+    /// A Hermes chat open in no window: the chat list holds none, so its
+    /// title is its row's in the Hermes list.
+    #[test]
+    fn a_hermes_chat_is_notified_under_its_session_title() {
+        let areas = listed(vec![session("s1", "Tide pool survey")]);
+        let rooms = HermesRoomsStore::default();
+        assert_eq!(
+            notified("local:hermes_s1", &areas, &rooms),
+            "Tide pool survey"
+        );
+    }
+
+    /// A Bot Chat is named for its bot, as its header and row are, not
+    /// for its session ("Bot Chat").
+    #[test]
+    fn a_bot_chat_is_notified_under_its_bots_name() {
+        let areas = listed(vec![session("s2", "Bot Chat")]);
+        let bot: HermesBotDto = serde_json::from_value(serde_json::json!({
+            "name": "skipper",
+            "title": "Skipper",
+            "sessionId": "s2",
+        }))
+        .unwrap();
+        let rooms = roster(vec![bot]);
+        assert_eq!(notified("local:hermes_s2", &areas, &rooms), "Skipper");
+    }
+
+    /// A session with no title and nothing said yet, or one the list has
+    /// not read: the untitled word, as before.
+    #[test]
+    fn an_untitled_or_unlisted_hermes_chat_keeps_the_untitled_word() {
+        let rooms = HermesRoomsStore::default();
+        let areas = listed(vec![session("s3", "Untitled session")]);
+        assert_eq!(notified("local:hermes_s3", &areas, &rooms), "New Chat");
+        // Its row shows its first words; its notification does not.
+        let mut said = session("s4", "Untitled session");
+        said.preview = Some("Is the tide out?".into());
+        assert_eq!(
+            crate::views::sidebar::hermes_session_name(&said).as_deref(),
+            Some("Is the tide out?")
+        );
+        let areas = listed(vec![said]);
+        assert_eq!(notified("local:hermes_s4", &areas, &rooms), "New Chat");
+        assert_eq!(
+            notified("local:hermes_s3", &AreasStore::default(), &rooms),
+            "New Chat"
+        );
+    }
+
+    /// Any other chat is titled from the chat list and the open chats, as
+    /// before: never from the Hermes list, though a session there has its
+    /// id.
+    #[test]
+    fn another_chat_is_not_titled_from_the_hermes_list() {
+        let areas = listed(vec![session("c1", "Tide pool survey")]);
+        assert_eq!(
+            hermes_chat_title("c1", &areas, &HermesRoomsStore::default()),
+            None
+        );
+    }
+}
+
+#[cfg(test)]
 mod widget_tests {
     use conduit_protocol::{ChatSummary, PrimaryAccount};
     use gpui_kit::TestAppContext;
@@ -2798,15 +3005,19 @@ mod widget_tests {
             shared: false,
             read_only: false,
             unread: false,
+            on_device: false,
+            answering: false,
+            awaiting_approval: false,
             menu: Default::default(),
         }
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("conduit-widget-feed-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// A folder of the test's own, removed when the returned guard drops.
+    fn scratch(name: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("conduit-widget-feed-{name}-"))
+            .tempdir()
+            .unwrap()
     }
 
     /// LibreChat owns the chats: another LibreChat account is another
@@ -2854,7 +3065,7 @@ mod widget_tests {
     #[test]
     fn the_snapshot_on_disk_keeps_its_owner_across_a_launch() {
         let dir = scratch("launch");
-        let path = dir.join(widget::FILE_NAME);
+        let path = dir.path().join(widget::FILE_NAME);
         let owner = widget::owner_tag(Some("a"));
         let old = Snapshot::signed_in(&[chat("c1", "Seed swap notes")], "en", "New Chat")
             .owned_by(owner.clone());
@@ -2872,13 +3083,15 @@ mod widget_tests {
     #[gpui_kit::test]
     fn a_refused_sign_out_write_takes_the_titles_away_and_tries_again(cx: &mut TestAppContext) {
         let dir = scratch("refused");
-        let path = dir.join(widget::FILE_NAME);
+        let path = dir.path().join(widget::FILE_NAME);
         let owner = widget::owner_tag(Some("a"));
         let old = Snapshot::signed_in(&[chat("c1", "Seed swap notes")], "en", "New Chat")
             .owned_by(owner.clone());
         widget::write(&path, &old.to_json()).unwrap();
         // The temporary file can't be made: every write fails.
-        let tmp = dir.join(format!(".{}.{}.tmp", widget::FILE_NAME, std::process::id()));
+        let tmp = dir
+            .path()
+            .join(format!(".{}.{}.tmp", widget::FILE_NAME, std::process::id()));
         std::fs::create_dir_all(tmp.join("inner")).unwrap();
         cx.update(|cx| {
             install_without_services(cx);

@@ -9,6 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show nativeScreensOfferedProvider;
 import 'package:conduit_core/utils/model_system_prompt.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
@@ -38,6 +40,7 @@ import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModel;
 import 'package:conduit_core/utils/model_display_name.dart';
 import 'package:conduit_core/models/server_about_info.dart';
+import 'package:conduit_core/models/server_memory.dart';
 import 'package:conduit_core/models/tool.dart';
 
 import '../network/image_header_utils.dart';
@@ -174,6 +177,8 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   showNotificationsWithoutAccount: read(notificationsWithoutAccountProvider),
   showLibreChatPersonalization:
       read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat,
+  // Asked of iOS as Settings opens; false until it has answered.
+  showLabs: read(nativeScreensOfferedProvider).value ?? false,
 );
 
 /// Whom the account card atop the native Settings root is for, and what it
@@ -648,6 +653,13 @@ class NativeSheetHydrationService {
 
       // The native sheet can't draw SVG, so bundled model logos go over as
       // PNG bytes, rendered once per logo in the current theme's ink.
+      // If startup kicked off catalog loading, wait for it before resolving
+      // logo ids (without starting an asset read inside isolated widget tests).
+      final pendingLogos = ModelLogos.pendingLoad;
+      if (pendingLogos != null) {
+        await pendingLogos;
+        if (!context.mounted) return null;
+      }
       // Rendered in parallel and cached across openings, so only the first
       // opening with a new logo waits for it.
       final logoInk = context.conduitTheme.textPrimary;
@@ -2473,11 +2485,27 @@ class NativeSheetHydrationService {
     BuildContext context,
     AppLocalizations l10n,
   ) async {
+    // Held while the page waits: Riverpod retries a failed read only while
+    // something listens, and the page would otherwise wait for it forever.
+    final listening = [
+      _ref.listen(personalizationSettingsProvider, (_, _) {}),
+      _ref.listen(userMemoriesProvider, (_, _) {}),
+    ];
     try {
-      final settingsFuture = _ref.read(personalizationSettingsProvider.future);
-      final memoriesFuture = _ref.read(userMemoriesProvider.future);
-      final settings = await settingsFuture;
-      final memories = await memoriesFuture;
+      // What could not be read is read again each time the page opens.
+      if (_ref.read(personalizationSettingsProvider).hasError) {
+        _ref.invalidate(personalizationSettingsProvider);
+      }
+      if (_ref.read(userMemoriesProvider).hasError) {
+        _ref.invalidate(userMemoriesProvider);
+      }
+      final (settings, memories) = await (
+        _ref.read(personalizationSettingsProvider.future),
+        _ref
+            .read(userMemoriesProvider.future)
+            .then<List<ServerMemory>?>((memories) => memories)
+            .onError<ServerMemoriesOffException>((_, _) => null),
+      ).wait;
       if (!context.mounted) return;
       if (!await _ref.read(memoriesPermittedProvider.future)) {
         await _patchNativeDetailError(
@@ -2505,21 +2533,30 @@ class NativeSheetHydrationService {
               kind: NativeSheetItemKind.toggle,
               value: settings.memoryEnabled,
             ),
-            NativeSheetItemConfig(
-              id: 'memory-manage',
-              title: l10n.manageMemories,
-              subtitle: l10n.savedMemoriesCount(memories.length),
-              sfSymbol: 'rectangle.stack',
-            ),
+            if (memories == null)
+              NativeSheetItemConfig(
+                id: 'memory-server-off',
+                title: l10n.memoryServerOff,
+                sfSymbol: 'info.circle',
+                kind: NativeSheetItemKind.info,
+              )
+            else
+              NativeSheetItemConfig(
+                id: 'memory-manage',
+                title: l10n.manageMemories,
+                subtitle: l10n.savedMemoriesCount(memories.length),
+                sfSymbol: 'rectangle.stack',
+              ),
           ],
         ),
         detailSheets: [
-          buildNativeLoadingDetail(
-            l10n: l10n,
-            id: 'memory-manage',
-            title: l10n.manageMemories,
-            subtitle: l10n.savedMemoriesCount(memories.length),
-          ),
+          if (memories != null)
+            buildNativeLoadingDetail(
+              l10n: l10n,
+              id: 'memory-manage',
+              title: l10n.manageMemories,
+              subtitle: l10n.savedMemoriesCount(memories.length),
+            ),
         ],
       );
     } catch (error, stackTrace) {
@@ -2532,7 +2569,20 @@ class NativeSheetHydrationService {
       await _patchNativeDetailError(
         'personalization-memory',
         l10n.unableToLoadOpenWebuiSettings,
+        actions: [
+          NativeSheetItemConfig(
+            id: nativeMemoryRetryId,
+            title: l10n.retry,
+            sfSymbol: 'arrow.clockwise',
+            accent: true,
+            showsDisclosure: false,
+          ),
+        ],
       );
+    } finally {
+      for (final subscription in listening) {
+        subscription.close();
+      }
     }
   }
 
@@ -2910,7 +2960,11 @@ class NativeSheetHydrationService {
     _socketHealthUpdates = null;
   }
 
-  Future<void> _patchNativeDetailError(String detailId, String title) {
+  Future<void> _patchNativeDetailError(
+    String detailId,
+    String title, {
+    List<NativeSheetItemConfig> actions = const [],
+  }) {
     return _surface.applyDetailPatch(
       detailId: detailId,
       clearSubtitle: true,
@@ -2921,6 +2975,7 @@ class NativeSheetHydrationService {
           sfSymbol: 'exclamationmark.triangle',
           kind: NativeSheetItemKind.info,
         ),
+        ...actions,
       ],
     );
   }

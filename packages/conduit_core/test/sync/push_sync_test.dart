@@ -13,6 +13,10 @@ import 'package:conduit_core/models/chat_comparison.dart'
         kSettledHereMetadataKey,
         kStoppedHereMetadataKey,
         kTakenFromServerMetadataKey;
+import 'package:conduit_core/services/structured_output.dart'
+    show parseOpenWebUIStructuredOutput;
+import 'package:conduit_core/services/structured_output_renderer.dart'
+    show renderStructuredOutputBlocks;
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -129,6 +133,19 @@ class _HeldCreateClient extends FakeSyncApiClient {
 
 /// Runs [afterRead] after each read of a chat, before the copy is handed
 /// back, and lays [envelope] over the copy (see [_HeldChatReadClient]).
+/// Counts the chats read from the server, one by one.
+class _CountingReadsClient extends FakeSyncApiClient {
+  _CountingReadsClient(super.server);
+
+  int chatReads = 0;
+
+  @override
+  Future<Map<String, dynamic>?> getChatRaw(String id) {
+    chatReads++;
+    return super.getChatRaw(id);
+  }
+}
+
 class _ReadHookClient extends FakeSyncApiClient {
   _ReadHookClient(super.server);
 
@@ -885,6 +902,51 @@ void main() {
       check(await db.messagesDao.getForChat(localId)).length.equals(1);
     });
 
+    // A chat started on a folder's page, sent after the folder was deleted:
+    // Open WebUI answers the create 404.
+    test('a new chat whose folder the server no longer has is created once, '
+        'outside any folder', () async {
+      const localId = 'local:in-gone-folder';
+      await seedLocalChat(
+        db,
+        id: localId,
+        folderId: 'gone-folder',
+        messageCount: 2,
+      );
+
+      final serverId = await push.pushCreateChat(localId);
+
+      check(server.getChatList()).length.equals(1);
+      final stored = server.getChatById(serverId!)!;
+      check(stored['folder_id']).isNull();
+      final history = (stored['chat'] as Map)['history'] as Map;
+      check([for (final m in (history['messages'] as Map).values) m['content']])
+          .deepEquals(['message 1 of $localId', 'message 2 of $localId']);
+      final chat = (await db.chatsDao.getChat(serverId))!;
+      check(chat.folderId).isNull();
+      check(chat.dirty).isFalse();
+      check(await db.chatsDao.getChat(localId)).isNull();
+    });
+
+    test('a create refused for another reason keeps its folder', () async {
+      server.seedFolder('srv-folder');
+      const localId = 'local:in-folder';
+      await seedLocalChat(
+        db,
+        id: localId,
+        folderId: 'srv-folder',
+        messageCount: 1,
+      );
+      client.failCreateChats = 1;
+
+      await check(push.pushCreateChat(localId)).throws<StateError>();
+
+      check(client.createChatCalls).equals(1);
+      check(server.getChatList()).isEmpty();
+      check((await db.chatsDao.getChat(localId))!.folderId)
+          .equals('srv-folder');
+    });
+
     test('remap and dirty clear share one server-id lock span', () async {
       final recordingLocks = _RecordingChatLocks();
       final recordingPush = PushSync(
@@ -934,6 +996,98 @@ void main() {
         'currentId': 'a1',
       },
     };
+
+    // A folder deleted elsewhere, or by a delete whose cleanup an older
+    // read undid: Open WebUI answers the move 404 and keeps the chat where
+    // it is.
+    test('a move into a folder the server no longer has leaves the chat '
+        'where the server keeps it', () async {
+      server.seedChat(
+        id: 'srv-moved',
+        blob: beanRows(),
+        createdAt: 100,
+        updatedAt: 7000,
+      );
+      await PullSync(
+        client: client,
+        db: db,
+        locks: chatLocks,
+        remapper: remapper,
+      ).pullChat('srv-moved');
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        'srv-moved',
+        folderId: const Value('gone-folder'),
+        enqueue: true,
+      );
+
+      await push.pushUpdateChat('srv-moved');
+
+      check(server.getChatById('srv-moved')!['folder_id']).isNull();
+      check((await db.chatsDao.getChat('srv-moved'))!.folderId).isNull();
+    });
+
+    test('a compaction summary the server stored survives a save made here, '
+        'on its message only', () async {
+      final pull = PullSync(
+        client: client,
+        db: db,
+        locks: chatLocks,
+        remapper: remapper,
+      );
+      final blob = beanRows();
+      final messages =
+          (blob['history'] as Map<String, dynamic>)['messages']
+              as Map<String, dynamic>;
+      (messages['a1'] as Map<String, dynamic>)['contextSummary'] =
+          'Bean rows go 45 cm apart.';
+      server.seedChat(
+        id: 'srv-compact',
+        blob: blob,
+        createdAt: 100,
+        updatedAt: 7000,
+      );
+      await pull.pullChat('srv-compact');
+
+      // The answer written again here from a copy read before the
+      // compaction, as a turn's echo writes it, then a save of the chat.
+      await db.messagesDao.upsertLocalEcho(
+        MessageRowData(
+          id: 'a1',
+          chatId: 'srv-compact',
+          parentId: 'q1',
+          role: 'assistant',
+          content: 'About 45 cm, or 50.',
+          createdAt: 100,
+          orderIndex: 0,
+          payload: const <String, dynamic>{
+            'id': 'a1',
+            'parentId': 'q1',
+            'childrenIds': <String>[],
+            'role': 'assistant',
+            'content': 'About 45 cm, or 50.',
+            'done': true,
+          },
+        ),
+      );
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        'srv-compact',
+        title: const Value('Bean rows, spaced'),
+        enqueue: true,
+      );
+      await push.pushUpdateChat('srv-compact');
+
+      final stored =
+          ((server.getChatById('srv-compact')!['chat']
+                      as Map<String, dynamic>)['history']
+                  as Map<String, dynamic>)['messages']
+              as Map<String, dynamic>;
+      final answer = stored['a1'] as Map<String, dynamic>;
+      check(answer['content']).equals('About 45 cm, or 50.');
+      check(answer['contextSummary']).equals('Bean rows go 45 cm apart.');
+      check(
+        (stored['q1'] as Map<String, dynamic>).containsKey('contextSummary'),
+      ).isFalse();
+    });
 
     test('a chat read here stays read when a save made here lands on the '
         'server later', () async {
@@ -1624,6 +1778,75 @@ void main() {
           .deepEquals({'status': 'pending'});
     });
 
+    test('leaves out the answer of a turn that will ask to be held until its '
+        'request takes the ask', () async {
+      // Open WebUI 0.13.5 walks from the question's parent to the newest
+      // message before it holds the question: the answer must not be there.
+      server.seedChat(
+        id: 'srv-queue',
+        blob: {
+          'title': 'Title srv-queue',
+          'history': {'messages': <String, dynamic>{}, 'currentId': null},
+        },
+        createdAt: 100,
+        updatedAt: 150,
+      );
+      await seedLocalChat(db, id: 'srv-queue', messageCount: 1, dirty: true);
+      await db
+          .into(db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              id: 'srv-queue-a1',
+              chatId: 'srv-queue',
+              parentId: const Value('srv-queue-m1'),
+              role: 'assistant',
+              content: '',
+              createdAt: 1002,
+              orderIndex: 1,
+              dirty: const Value(true),
+              payload: jsonEncode(<String, dynamic>{
+                'id': 'srv-queue-a1',
+                'parentId': 'srv-queue-m1',
+                'childrenIds': <String>[],
+                'role': 'assistant',
+                'content': '',
+                'timestamp': 1002,
+              }),
+            ),
+          );
+      await (db.update(db.chats)..where((t) => t.id.equals('srv-queue'))).write(
+        const ChatsCompanion(currentMessageId: Value('srv-queue-a1')),
+      );
+      await db.transaction(
+        () => db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'srv-queue',
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'srv-queue-a1',
+            model: 'm',
+            queue: true,
+          ).toJson(),
+        ),
+      );
+
+      Map<dynamic, dynamic> storedHistory() =>
+          (server.getChatById('srv-queue')!['chat'] as Map)['history'] as Map;
+
+      await push.pushUpdateChat('srv-queue');
+      check((storedHistory()['messages'] as Map).keys.toSet())
+          .deepEquals({'srv-queue-m1'});
+      check(storedHistory()['currentId']).equals('srv-queue-m1');
+
+      // Taken once, as the first attempt sends: a later one never asks.
+      check(await db.outboxDao.takeQueueAsk('srv-queue', 'srv-queue-a1'))
+          .isTrue();
+      check(await db.outboxDao.takeQueueAsk('srv-queue', 'srv-queue-a1'))
+          .isFalse();
+      await push.pushUpdateChat('srv-queue');
+      check((storedHistory()['messages'] as Map).keys.toSet())
+          .deepEquals({'srv-queue-m1', 'srv-queue-a1'});
+    });
+
     test('defers update when the chat body is only an envelope stub', () async {
       server.seedChat(
         id: 'stub',
@@ -2270,6 +2493,37 @@ void main() {
       remapper: remapper,
     ).pullChat(chatId))!;
 
+    /// A background sync cycle, which compares the chats' dates.
+    Future<void> cycle({SyncApiClient? via, PullFetchMemo? memo}) => PullSync(
+      client: via ?? client,
+      db: db,
+      locks: chatLocks,
+      remapper: remapper,
+      fetchMemo: memo,
+    ).run();
+
+    /// The answer's task writes on after this device last pulled the chat,
+    /// read here at [readBefore]; then a save made here lands at 7300, and
+    /// the server keeps its fuller answer.
+    Future<void> saveOverFullerAnswer({int? readBefore}) async {
+      await seed(stored: 'Gales veer');
+      final blob = server.getChatById(chatId)!['chat'] as Map<String, dynamic>;
+      (((blob['history'] as Map)['messages'] as Map)['a1'] as Map)['content'] =
+          kept;
+      server.saveFromTask(chatId, blob);
+      if (readBefore != null) {
+        await db.chatsDao.setLastReadAt(chatId, readBefore);
+      }
+      serverNow = 7300;
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        chatId,
+        title: const Value('Gale notes'),
+        enqueue: true,
+      );
+      await push.pushUpdateChat(chatId);
+      check(onServer('a1')).has((it) => it['content'], 'content').equals(kept);
+    }
+
     /// Reads the chat here, then lets the server's clock move on.
     Future<void> readHere() async {
       await db.chatsDao.setLastReadAt(chatId, 7000);
@@ -2292,6 +2546,65 @@ void main() {
       check(server.chatStops).deepEquals([chatId]);
       check((await answerHere()).dirty).isFalse();
       check(isConversationUnread(await pulled())).isFalse();
+    });
+
+    test('a cut-off answer that holds more than the output stored on the '
+        'server clears that output by name', () async {
+      // Open WebUI 0.13.5 keeps a stored field an update leaves out, and
+      // shows an output's text over the content.
+      await seed(
+        stored: 'Gales',
+        output: [
+          {
+            'type': 'message',
+            'role': 'assistant',
+            'content': [
+              {'type': 'output_text', 'text': 'Gales'},
+            ],
+          },
+        ],
+      );
+      await settleCutOff();
+
+      await push.pushUpdateChat(chatId);
+
+      check(onServer('a1'))
+        ..has((it) => it['content'], 'content').equals(kept)
+        ..has((it) => it.containsKey('output'), 'sends output').isTrue()
+        ..has((it) => it['output'], 'output').isNull();
+    });
+
+    test('a cut-off answer with the same text as the output stored on the '
+        'server but more reasoning clears that output by name', () async {
+      List<Map<String, dynamic>> output(String reasoning) => [
+        {
+          'type': 'reasoning',
+          'summary': [
+            {'type': 'summary_text', 'text': reasoning},
+          ],
+        },
+        {
+          'type': 'message',
+          'role': 'assistant',
+          'content': [
+            {'type': 'output_text', 'text': 'Gales veer'},
+          ],
+        },
+      ];
+      await seed(stored: 'Gales veer', output: output('Fronts turn.'));
+      await settleCutOff(
+        renderStructuredOutputBlocks(
+          parseOpenWebUIStructuredOutput(
+            output('Fronts turn the wind, and the sea answers.'),
+          ),
+        ),
+      );
+
+      await push.pushUpdateChat(chatId);
+
+      check(onServer('a1'))
+        ..has((it) => it.containsKey('output'), 'sends output').isTrue()
+        ..has((it) => it['output'], 'output').isNull();
     });
 
     test('a cut-off answer whose unfinished copy on the server holds more '
@@ -2412,6 +2725,40 @@ void main() {
       check(isConversationUnread(await pulled())).isTrue();
     });
 
+    test('the server\'s text a push took, beside another device\'s message '
+        'the server keeps, stays news when the chat is read once the push '
+        'lands, before a pull stores that message', () async {
+      await seed(stored: kept);
+      await settleCutOff('Gales veer');
+      // Another device asks on; this one has not pulled the chat since.
+      final blob = server.getChatById(chatId)!['chat'] as Map<String, dynamic>;
+      final messages = (blob['history'] as Map)['messages'] as Map;
+      messages['q2'] = {
+        'id': 'q2',
+        'parentId': 'a1',
+        'childrenIds': <String>[],
+        'role': 'user',
+        'content': 'Which way do they veer?',
+      };
+      (messages['a1'] as Map)['childrenIds'] = ['q2'];
+      server.saveFromTask(chatId, blob);
+      serverNow = 7300;
+      final merging = PushSync(
+        client: _MergingHistoryClient(server),
+        db: db,
+        chatLocks: chatLocks,
+        folderLocks: folderLocks,
+        clock: clock,
+        remapper: remapper,
+      );
+
+      await merging.pushUpdateChat(chatId);
+      check(await db.messagesDao.getMessage(chatId, 'q2')).isNull();
+      await db.chatsDao.setLastReadAt(chatId, 7300);
+
+      check(isConversationUnread(await pulled())).isTrue();
+    });
+
     for (final (moment, readAt) in [
       ('in the very second it lands', 7000),
       ('by a clock ahead of the server\'s', 7100),
@@ -2449,38 +2796,205 @@ void main() {
     });
 
     // The push lands at 7300 by the server's clock.
-    for (final (moment, readAt) in [
-      ('before the push', 7000),
-      ('in the very second it lands', 7300),
-      ('by a clock ahead of the server\'s', 7400),
+    for (final (moment, readAt, readOnceLanded, storedBy) in [
+      ('before the push', 7000, false, _StoredBy.pull),
+      ('in the very second it lands', 7300, false, _StoredBy.pull),
+      ('by a clock ahead of the server\'s', 7400, false, _StoredBy.pull),
+      (
+        'once it lands, before a pull stores that text',
+        7300,
+        true,
+        _StoredBy.pull,
+      ),
+      (
+        'by a clock ahead of the server\'s once it lands, before a pull '
+            'stores that text',
+        7400,
+        true,
+        _StoredBy.pull,
+      ),
+      (
+        'once it lands, before a sync cycle stores that text',
+        7300,
+        true,
+        _StoredBy.cycle,
+      ),
+      (
+        'once it lands, before a sync cycle whose window is past the push '
+            'stores that text',
+        7300,
+        true,
+        _StoredBy.cycleAfterWindow,
+      ),
+      (
+        'once it lands, before a sync cycle that confirmed a fetch at the '
+            'push\'s date stores that text',
+        7300,
+        true,
+        _StoredBy.cycleWithConfirmedFetch,
+      ),
     ]) {
       test('an unfinished answer the server goes on writing comes back fuller '
           'from a save made here, the chat read here $moment; that text was '
-          'never shown here, so the chat goes unread', () async {
-        await seed(stored: 'Gales veer');
-        // Its task writes on after this device last pulled the chat.
-        final blob =
-            server.getChatById(chatId)!['chat'] as Map<String, dynamic>;
-        (((blob['history'] as Map)['messages'] as Map)['a1']
-                as Map)['content'] =
-            kept;
-        server.saveFromTask(chatId, blob);
-        await db.chatsDao.setLastReadAt(chatId, readAt);
-        serverNow = 7300;
-
-        await db.chatsDao.updateEnvelopeWithOutbox(
-          chatId,
-          title: const Value('Gale notes'),
-          enqueue: true,
-        );
-        await push.pushUpdateChat(chatId);
-
-        check(onServer('a1'))
-            .has((it) => it['content'], 'content')
-            .equals(kept);
-        check(isConversationUnread(await pulled())).isTrue();
+          'never shown here, so the chat goes unread until it is read here '
+          'again', () async {
+        await saveOverFullerAnswer(readBefore: readOnceLanded ? null : readAt);
+        if (readOnceLanded) {
+          // The read covers the older answer, the one stored here.
+          check((await answerHere()).content).equals('Gales veer');
+          await db.chatsDao.setLastReadAt(chatId, readAt);
+        }
+        switch (storedBy) {
+          case _StoredBy.pull:
+            break;
+          case _StoredBy.cycle:
+            await cycle();
+          case _StoredBy.cycleAfterWindow:
+            // An archived chat saved later moved the watermark on before a
+            // cycle listed this one.
+            await db.syncMetaDao.setPullWatermark(
+              7300 + kPullOverlapSeconds + 10,
+            );
+            await cycle();
+          case _StoredBy.cycleWithConfirmedFetch:
+            var elapsedMs = 0;
+            final memo = PullFetchMemo(elapsedMs: () => elapsedMs)
+              ..recordFetched(chatId, 7300);
+            elapsedMs = kPullOverlapSeconds * 1000;
+            memo.recordFetched(chatId, 7300);
+            await cycle(memo: memo);
+        }
+        if (storedBy != _StoredBy.pull) {
+          check((await answerHere()).content).equals(kept);
+          check((await db.chatsDao.getChat(chatId))!.heldTextAt).isNull();
+        }
+        final fuller = await pulled();
+        check((await answerHere()).content).equals(kept);
+        check(isConversationUnread(fuller)).isTrue();
+        await db.chatsDao.setLastReadAt(chatId, 7300);
+        check(isConversationUnread(await pulled())).isFalse();
       });
     }
+
+    // The push lands at 7300 by the server's clock. With [saveAfter], a save
+    // made here lands at 7600, before a pull stores that text; with
+    // [written], beside another device's message the server keeps, written
+    // at that time.
+    for (final (moment, readAt, storedBy, saveAfter, written) in [
+      ('once it lands', 7300, _StoredBy.pull, false, null),
+      (
+        'by a clock behind the server\'s once it lands',
+        7100,
+        _StoredBy.pull,
+        false,
+        null,
+      ),
+      (
+        'by a clock ahead of the server\'s once it lands',
+        7400,
+        _StoredBy.pull,
+        false,
+        null,
+      ),
+      (
+        'once it lands, before a sync cycle stores that text',
+        7300,
+        _StoredBy.cycle,
+        false,
+        null,
+      ),
+      (
+        'once it lands, then a save made here lands before a pull',
+        7300,
+        _StoredBy.pull,
+        true,
+        null,
+      ),
+      (
+        'once it lands, then a save made here lands before a pull, beside '
+            'another device\'s message written before that read',
+        7300,
+        _StoredBy.pull,
+        true,
+        7250,
+      ),
+      (
+        'once it lands, then a save made here lands before a pull, beside '
+            'another device\'s message written after that read',
+        7300,
+        _StoredBy.pull,
+        true,
+        7500,
+      ),
+    ]) {
+      final news = written != null && written > readAt;
+      test('an unfinished answer the server goes on writing comes back fuller '
+          'from a save made here; a read on leaving keeps the chat unread, '
+          'but the user\'s own Mark as Read $moment ends that, and the chat '
+          '${news ? 'goes unread for that message' : 'stays read'} once that '
+          'text is stored', () async {
+        await saveOverFullerAnswer();
+        check((await answerHere()).content).equals('Gales veer');
+        await db.chatsDao.setLastReadAt(chatId, readAt);
+        check((await db.chatsDao.getChat(chatId))!.heldUnread).isTrue();
+
+        await db.chatsDao.setLastReadAt(chatId, readAt, explicit: true);
+        check((await db.chatsDao.getChat(chatId))!.heldUnread).isFalse();
+        if (written != null) {
+          final blob =
+              server.getChatById(chatId)!['chat'] as Map<String, dynamic>;
+          final messages = (blob['history'] as Map)['messages'] as Map;
+          messages['q2'] = {
+            'id': 'q2',
+            'parentId': 'a1',
+            'childrenIds': <String>[],
+            'role': 'user',
+            'content': 'Which way do they veer?',
+            'timestamp': written,
+          };
+          (messages['a1'] as Map)['childrenIds'] = ['q2'];
+          server.saveFromTask(chatId, blob);
+        }
+        if (saveAfter) {
+          serverNow = 7600;
+          await db.chatsDao.updateEnvelopeWithOutbox(
+            chatId,
+            title: const Value('Gale log'),
+            enqueue: true,
+          );
+          await PushSync(
+            client: _MergingHistoryClient(server),
+            db: db,
+            chatLocks: chatLocks,
+            folderLocks: folderLocks,
+            clock: clock,
+            remapper: remapper,
+          ).pushUpdateChat(chatId);
+          check((await db.chatsDao.getChat(chatId))!.heldUnread).equals(news);
+        }
+        if (storedBy == _StoredBy.cycle) {
+          await cycle();
+          check((await answerHere()).content).equals(kept);
+          check((await db.chatsDao.getChat(chatId))!.heldTextAt).isNull();
+        }
+        final fuller = await pulled();
+        check((await answerHere()).content).equals(kept);
+        check(isConversationUnread(fuller)).equals(news);
+      });
+    }
+
+    test('a chat held for the server\'s text that the server no longer has '
+        'is read from the server once, not on every cycle', () async {
+      await saveOverFullerAnswer();
+      server.deleteChat(chatId);
+      final counting = _CountingReadsClient(server);
+
+      await cycle(via: counting);
+      check(counting.chatReads).equals(1);
+      check((await db.chatsDao.getChat(chatId))!.heldTextAt).isNull();
+      await cycle(via: counting);
+      check(counting.chatReads).equals(1);
+    });
 
     test('with a task running in the chat (another device answering), no '
         'stop is asked, neither answer the server holds is touched, and the '
@@ -3388,3 +3902,18 @@ class _RecordingChatLocks extends ConversationLocks {
 
 /// ChatLocks exposes `isIdle`; helper keeps call sites tidy.
 bool locksIdle(ChatLocks locks) => locks.isIdle;
+
+/// What stores the server's text a push left unstored here.
+enum _StoredBy {
+  /// A pull of the chat by name.
+  pull,
+
+  /// A sync cycle.
+  cycle,
+
+  /// A sync cycle whose window is already past the push.
+  cycleAfterWindow,
+
+  /// A sync cycle that already confirmed a fetch at the push's date.
+  cycleWithConfirmedFetch,
+}

@@ -563,6 +563,10 @@ impl SignInView {
                 d.child(form_error("sign-in-error", e, cx))
             })
             .when_some(self.note.clone(), |d, n| d.child(form_note(n, false, cx)))
+            // Why the last session ended, until the next sign-in begins.
+            .when_some(session_notice(&self.stores, cx), |d, n| {
+                d.child(form_note(n, false, cx))
+            })
             // A Mac dialog's buttons: at the trailing edge, the default one
             // (Return) last and off until its fields are filled, the other
             // way in beside it (Mail's account sheet).
@@ -651,6 +655,16 @@ pub fn server_chip(stores: &Stores, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The daemon's word for why the last session ended (`AuthSnapshot.notice`),
+/// as the sign-in page says it; a code this build doesn't know shows nothing.
+fn session_notice(stores: &Stores, cx: &App) -> Option<String> {
+    let notice = stores.session.read(cx).auth.as_ref()?.notice.clone()?;
+    match notice.as_str() {
+        "twoStepCodesNotShown" => Some(cx.l10n().desktop_two_step_codes_not_shown()),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod scope_tests {
     use gpui_kit::TestAppContext;
@@ -662,7 +676,8 @@ mod scope_tests {
     #[gpui_kit::test]
     fn another_account_never_gets_the_last_ones_password(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-sign-in-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -714,8 +729,8 @@ mod scope_tests {
         signed_in.is_loading = false;
         daemon.returns::<methods::AuthLoginWithPassword>(signed_in);
         let held = daemon.hold::<methods::AuthLoginWithPassword>();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-sign-in-late-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

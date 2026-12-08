@@ -380,6 +380,9 @@ mod tests {
     fn summary(id: &str, at: i64) -> ChatSummary {
         ChatSummary {
             unread: false,
+            on_device: false,
+            answering: false,
+            awaiting_approval: false,
             read_only: false,
             id: id.into(),
             title: format!("Chat {id}"),
@@ -418,12 +421,14 @@ mod tests {
                     title: "New sourdough".into(),
                     snippet: Some("\u{2068}New\u{2069} sourdough".into()),
                     updated_at_ms: 2,
+                    summary: None,
                 },
                 ChatSearchHit {
                     chat_id: "b".into(),
                     title: "Bread".into(),
                     snippet: Some("a \u{2068}new\u{2069} starter".into()),
                     updated_at_ms: 1,
+                    summary: None,
                 },
             ],
             complete: true,

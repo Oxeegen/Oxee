@@ -33,6 +33,10 @@ case "$FAKE_MODE" in
     i=0; while [ $i -lt 2000 ]; do echo "closing $i" >&2; i=$((i+1)); done
     echo "stdin closed" >&2
     exit 0 ;;
+  unclean)
+    echo '{"ready":true,"port":4242}'
+    while IFS= read -r rest; do :; done
+    exit 3 ;;
   lingering)
     echo '{"ready":true,"port":4242}'
     while IFS= read -r rest; do :; done
@@ -51,11 +55,14 @@ case "$FAKE_MODE" in
 esac
 "#;
 
-fn setup(name: &str, mode: &str) -> (SupervisorConfig, PathBuf) {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join("supervisor")
-        .join(format!("{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+/// A config for a fake in `mode`, in a new folder of the test's own (removed
+/// when the returned guard drops, so keep it until the fake has stopped).
+fn setup(name: &str, mode: &str) -> (SupervisorConfig, tempfile::TempDir) {
+    let scratch = tempfile::Builder::new()
+        .prefix(&format!("supervisor-{name}-"))
+        .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
+        .expect("a temporary folder");
+    let dir = scratch.path();
     let script = dir.join("fake-conduitd");
     std::fs::write(&script, FAKE).unwrap();
     use std::os::unix::fs::PermissionsExt as _;
@@ -87,7 +94,7 @@ fn setup(name: &str, mode: &str) -> (SupervisorConfig, PathBuf) {
     config.ready_timeout = Duration::from_secs(10);
     config.stop_grace = Duration::from_secs(5);
     config.term_grace = Duration::from_secs(5);
-    (config, dir)
+    (config, scratch)
 }
 
 async fn next(rx: &mut UnboundedReceiver<SupervisorEvent>) -> SupervisorEvent {
@@ -133,7 +140,7 @@ async fn writes_bootstrap_reports_ready_and_logs_stderr() {
     assert!(*pid > 0);
 
     let bootstrap: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("bootstrap.json")).unwrap())
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("bootstrap.json")).unwrap())
             .unwrap();
     assert_eq!(bootstrap["sessionToken"], "t".repeat(43));
     assert_eq!(bootstrap["masterKey"], "k");
@@ -141,16 +148,16 @@ async fn writes_bootstrap_reports_ready_and_logs_stderr() {
         bootstrap["userDataDir"],
         user_data.to_string_lossy().as_ref()
     );
-    let args = std::fs::read_to_string(dir.join("args.txt")).unwrap();
+    let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap();
     assert_eq!(args.trim(), format!("--user-data {}", user_data.display()));
 
     // Closing stdin is enough for a well-behaved daemon.
-    assert_eq!(sup.stop().await, StopOutcome::Graceful);
+    assert_eq!(sup.stop().await, StopOutcome::Graceful(ExitInfo::Code(0)));
     assert_eq!(
         next(&mut rx).await,
-        SupervisorEvent::Stopped(StopOutcome::Graceful)
+        SupervisorEvent::Stopped(StopOutcome::Graceful(ExitInfo::Code(0)))
     );
-    let log = std::fs::read_to_string(dir.join("logs/conduitd.log")).unwrap();
+    let log = std::fs::read_to_string(dir.path().join("logs/conduitd.log")).unwrap();
     assert!(log.contains("hello from stderr"), "{log}");
     assert!(log.contains("stdin closed"), "{log}");
 }
@@ -169,9 +176,9 @@ async fn exit_77_is_fatal_and_never_restarted() {
         Some(&SupervisorEvent::Fatal(FatalReason::SecureStoreUnreadable))
     );
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(starts(&dir), 1, "no restart after 77");
+    assert_eq!(starts(dir.path()), 1, "no restart after 77");
     assert!(rx.try_recv().is_err());
-    let log = std::fs::read_to_string(dir.join("logs/conduitd.log")).unwrap();
+    let log = std::fs::read_to_string(dir.path().join("logs/conduitd.log")).unwrap();
     assert!(log.contains("secure store unreadable"));
 }
 
@@ -185,7 +192,7 @@ async fn exit_64_is_fatal_and_never_restarted() {
         Some(&SupervisorEvent::Fatal(FatalReason::Usage))
     );
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(starts(&dir), 1);
+    assert_eq!(starts(dir.path()), 1);
 }
 
 #[tokio::test]
@@ -211,7 +218,7 @@ async fn crashes_restart_five_times_then_give_up_and_retry_resets() {
             restarts: 5
         }))
     );
-    assert_eq!(starts(&dir), 6, "the first start and five restarts");
+    assert_eq!(starts(dir.path()), 6, "the first start and five restarts");
     let exits = seen
         .iter()
         .filter(|e| {
@@ -231,7 +238,7 @@ async fn crashes_restart_five_times_then_give_up_and_retry_resets() {
     sup.restart();
     let again = until(&mut rx, |e| matches!(e, SupervisorEvent::Fatal(_))).await;
     assert!(matches!(again[0], SupervisorEvent::Starting { .. }));
-    assert_eq!(starts(&dir), 12);
+    assert_eq!(starts(dir.path()), 12);
 }
 
 #[tokio::test]
@@ -283,7 +290,7 @@ async fn no_ready_line_in_time_counts_as_a_failed_start() {
             ..
         }
     )));
-    assert_eq!(starts(&dir), 1);
+    assert_eq!(starts(dir.path()), 1);
     sup.stop().await;
 }
 
@@ -304,6 +311,16 @@ unsafe extern "C" {
     fn libc_kill(pid: i32, sig: i32) -> i32;
 }
 
+/// An exit inside the stdin grace is a graceful stop whatever its code, and
+/// the stop says what the code was (the smoke pass fails on anything but 0).
+#[tokio::test]
+async fn a_graceful_stop_says_how_the_daemon_exited() {
+    let (config, _dir) = setup("unclean", "unclean");
+    let (sup, mut rx) = Supervisor::spawn(config, &tokio::runtime::Handle::current());
+    until(&mut rx, |e| matches!(e, SupervisorEvent::Ready { .. })).await;
+    assert_eq!(sup.stop().await, StopOutcome::Graceful(ExitInfo::Code(3)));
+}
+
 #[tokio::test]
 async fn an_exit_with_stderr_still_open_is_graceful_and_signals_nothing() {
     // The daemon exits as soon as stdin closes, well inside the 300 ms
@@ -312,8 +329,8 @@ async fn an_exit_with_stderr_still_open_is_graceful_and_signals_nothing() {
     let (config, dir) = setup("lingering", "lingering");
     let (sup, mut rx) = Supervisor::spawn(config, &tokio::runtime::Handle::current());
     until(&mut rx, |e| matches!(e, SupervisorEvent::Ready { .. })).await;
-    assert_eq!(sup.stop().await, StopOutcome::Graceful);
-    let log = std::fs::read_to_string(dir.join("logs/conduitd.log")).unwrap();
+    assert_eq!(sup.stop().await, StopOutcome::Graceful(ExitInfo::Code(0)));
+    let log = std::fs::read_to_string(dir.path().join("logs/conduitd.log")).unwrap();
     assert!(!log.contains("SIGTERM"), "{log}");
     assert!(!log.contains("SIGKILL"), "{log}");
 }
@@ -328,11 +345,11 @@ async fn a_stop_after_the_daemon_exited_signals_nothing_and_a_new_one_starts() {
     let (sup, mut rx) = Supervisor::spawn(config, &tokio::runtime::Handle::current());
     until(&mut rx, |e| matches!(e, SupervisorEvent::Restarting { .. })).await;
     assert_eq!(sup.stop().await, StopOutcome::NotRunning);
-    let log = std::fs::read_to_string(dir.join("logs/conduitd.log")).unwrap();
+    let log = std::fs::read_to_string(dir.path().join("logs/conduitd.log")).unwrap();
     assert!(!log.contains("SIGTERM"), "{log}");
     assert!(!log.contains("SIGKILL"), "{log}");
-    let (config, _) = setup("exited-fresh", "ready");
+    let (config, _fresh_dir) = setup("exited-fresh", "ready");
     let (fresh, mut rx) = Supervisor::spawn(config, &tokio::runtime::Handle::current());
     until(&mut rx, |e| matches!(e, SupervisorEvent::Ready { .. })).await;
-    assert_eq!(fresh.stop().await, StopOutcome::Graceful);
+    assert_eq!(fresh.stop().await, StopOutcome::Graceful(ExitInfo::Code(0)));
 }

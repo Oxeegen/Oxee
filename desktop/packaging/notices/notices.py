@@ -7,7 +7,9 @@ Inputs, all passed by notices.sh:
                        normal dependencies: every one must be in --rust
   --pub-deps FILE      `dart pub deps --json` from apps/daemon
   --package-config F   the workspace's .dart_tool/package_config.json
-  --sparkle-license F  LICENSE from the pinned Sparkle release
+  --platform P         macos (the default), windows or linux: what the
+                       package bundles beside the app
+  --sparkle-license F  LICENSE from the pinned Sparkle release (macos only)
   --dart-sdk-license F the Dart SDK's LICENSE (the runtime inside conduitd)
   --repo DIR           the repository root
   --out FILE
@@ -23,6 +25,8 @@ import re
 import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+
+PLATFORM_NAMES = {"macos": "macOS", "windows": "Windows", "linux": "Linux"}
 
 LICENSE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "license")
 
@@ -42,13 +46,15 @@ def section(title: str, body: list[str]) -> str:
     return "\n".join([f"### {title}", "", *body, ""])
 
 
+def env_file(path: Path) -> dict[str, str]:
+    return dict(
+        line.split("=", 1) for line in read(path).splitlines() if line and not line.startswith("#") and "=" in line
+    )
+
+
 def bundled(repo: Path, args) -> list[str]:
     desktop = repo / "desktop"
-    env = dict(
-        line.split("=", 1)
-        for line in read(desktop / "packaging/macos/release.env").splitlines()
-        if line and not line.startswith("#") and "=" in line
-    )
+    env = env_file(desktop / "packaging/macos/release.env")
     cmake = read(repo / "apps/daemon/native/whisper/CMakeLists.txt")
     whisper_tag = re.search(r"GIT_TAG\s+(\S+)", cmake).group(1)
     chart_header = read(repo / "assets/chartjs.min.js")[:300]
@@ -71,32 +77,52 @@ def bundled(repo: Path, args) -> list[str]:
             ],
         )
     )
-    out.append(
-        section(
-            f"Sparkle {env['SPARKLE_VERSION']}",
-            [
-                "The update framework in Contents/Frameworks/Sparkle.framework (MIT, with the",
-                "notices of the code it includes).",
-                "",
-                fence(read(Path(args.sparkle_license))),
-            ],
+    # Sparkle and the whisper library ship in the Mac's bundle only.
+    if args.platform == "macos":
+        out.append(
+            section(
+                f"Sparkle {env['SPARKLE_VERSION']}",
+                [
+                    "The update framework in Contents/Frameworks/Sparkle.framework (MIT, with the",
+                    "notices of the code it includes).",
+                    "",
+                    fence(read(Path(args.sparkle_license))),
+                ],
+            )
         )
-    )
-    out.append(
-        section(
-            f"whisper.cpp {whisper_tag} (with ggml)",
-            [
-                "Local speech recognition, built into conduitd's lib/libconduit_whisper.dylib (MIT).",
-                "",
-                fence(read(texts / "whisper.cpp-LICENSE")),
-            ],
+        out.append(
+            section(
+                f"whisper.cpp {whisper_tag} (with ggml)",
+                [
+                    "Local speech recognition, built into conduitd's lib/libconduit_whisper.dylib (MIT).",
+                    "",
+                    fence(read(texts / "whisper.cpp-LICENSE")),
+                ],
+            )
         )
-    )
+    # WinSparkle ships in the Windows install folder only, with the code it
+    # links in: texts/winsparkle-* are the notices of the release
+    # packaging/windows/tools.env pins (its source tree's third-party
+    # folder), refreshed with the pin.
+    if args.platform == "windows":
+        winsparkle = env_file(desktop / "packaging/windows/tools.env")["WINSPARKLE_VERSION"]
+        inside = f"Part of WinSparkle.dll (WinSparkle {winsparkle} links it in)"
+        for title, about, text in (
+            (f"WinSparkle {winsparkle}", "The updater, WinSparkle.dll beside the app (MIT).", "winsparkle-COPYING"),
+            ("wxWidgets", f"{inside}: WinSparkle's windows (wxWindows Library Licence 3.1).",
+             "winsparkle-wxWidgets-licence.txt"),
+            ("Expat", f"{inside}: the feed's XML parser (MIT).", "winsparkle-expat-COPYING"),
+            ("OpenSSL libcrypto", f"{inside} (the OpenSSL and SSLeay licences).", "winsparkle-openssl-LICENSE"),
+            ("ed25519", f"{inside}: the update's EdDSA signature check (zlib licence).",
+             "winsparkle-ed25519-license.txt"),
+        ):
+            out.append(section(title, [about, "", fence(read(texts / text))]))
+    sqlite = {"macos": "lib/libsqlite3.dylib", "windows": "lib\\sqlite3.dll", "linux": "lib/libsqlite3.so"}
     out.append(
         section(
             "SQLite",
             [
-                "conduitd's database engine, lib/libsqlite3.dylib (built by the Dart `sqlite3`",
+                f"conduitd's database engine, {sqlite[args.platform]} (built by the Dart `sqlite3`",
                 "package's build hook).",
                 "",
                 fence(read(texts / "sqlite-BLESSING.txt")),
@@ -247,12 +273,15 @@ def main():
     ap.add_argument("--expected-crates", required=True)
     ap.add_argument("--pub-deps", required=True)
     ap.add_argument("--package-config", required=True)
-    ap.add_argument("--sparkle-license", required=True)
+    ap.add_argument("--platform", choices=["macos", "windows", "linux"], default="macos")
+    ap.add_argument("--sparkle-license")
     ap.add_argument("--dart-sdk-license", required=True)
     ap.add_argument("--cargo-registry", required=True)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    if args.platform == "macos" and not args.sparkle_license:
+        ap.error("--sparkle-license is required for macos")
     repo = Path(args.repo)
 
     rust = read(Path(args.rust))
@@ -263,7 +292,7 @@ def main():
     dart, dart_count = dart_packages(args)
 
     doc = [
-        "# Third-party notices: Conduit Desktop for macOS",
+        f"# Third-party notices: Conduit Desktop for {PLATFORM_NAMES[args.platform]}",
         "",
         "Conduit Desktop includes the open-source software listed here. Each part keeps",
         "its own licence, reproduced below. This file is generated by",

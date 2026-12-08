@@ -3279,6 +3279,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "W tym folderze można używać tylko {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Połącz",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -6843,6 +6853,8 @@
   "@hermesConversationsLoadError": {
     "description": "Error shown when Hermes conversations cannot be loaded."
   },
+  "hermesSearchTitlesOnlyNoServerSearch": "To połączenie Oxee Hermes nie umie przeszukiwać treści czatów, więc przeszukiwane są tylko tytuły.",
+  "hermesSearchTitlesOnlyUnreachable": "Wyszukiwanie Oxee Hermes jest teraz niedostępne, więc przeszukiwane są tylko tytuły już wczytanych czatów.",
   "hermesSchedulesLoading": "Wczytywanie harmonogramów…",
   "@hermesSchedulesLoading": {
     "description": "Status shown while Hermes schedules are loading."
@@ -7063,6 +7075,8 @@
   "hermesAuthNative": "Natywne",
   "hermesAuthDashboard": "Panel",
   "hermesNativeSignIn": "Zaloguj się przez Oxee Hermes",
+  "hermesSwitchToNativeSignIn": "Przełącz na Zaloguj się przez Oxee Hermes",
+  "hermesNativeSignInOffer": "Ten serwer oferuje też Zaloguj się przez Oxee Hermes, które łączy się bezpośrednio, a nie przez stronę panelu. Zalogujesz się jeszcze raz; czaty i ustawienia tego połączenia pozostaną.",
   "hermesDashboardSignIn": "Otwórz logowanie do panelu",
   "hermesGatewayAccessHeaders": "Nagłówki i certyfikaty",
   "hermesGatewayAccessHeadersHelp": "Niestandardowe nagłówki żądań i zaufanie TLS dla chronionego serwera Oxee Hermes.",
@@ -7318,6 +7332,10 @@
   "@voiceBargeInDescription": {
     "description": "Explains the voice barge-in setting."
   },
+  "voiceBargeInDeviceOnlyDescription": "Wymaga rozpoznawania mowy na urządzeniu.",
+  "@voiceBargeInDeviceOnlyDescription": {
+    "description": "Explains that voice barge-in is unavailable while server speech recognition is selected."
+  },
   "voiceCallSpeakerOn": "Włącz głośnik",
   "@voiceCallSpeakerOn": {
     "description": "Tooltip for routing a voice call through the loudspeaker."
@@ -7325,6 +7343,10 @@
   "voiceCallSpeakerOff": "Wyłącz głośnik",
   "@voiceCallSpeakerOff": {
     "description": "Tooltip for disabling the loudspeaker during a voice call."
+  },
+  "voiceCallStopSpeaking": "Zatrzymaj mówienie",
+  "@voiceCallStopSpeaking": {
+    "description": "Tooltip for stopping the assistant's spoken reply during a voice call and returning to listening."
   },
   "directMcpServersTitle": "Serwery MCP", "directMcpEmptyTitle": "Brak serwerów MCP", "directMcpReachabilityHelp": "Dodaj punkt końcowy Streamable HTTP, do którego to urządzenie ma dostęp.", "directMcpEditorTitle": "Edytuj serwer MCP", "directMcpAddTitle": "Dodaj serwer MCP", "directMcpName": "Nazwa serwera", "directMcpEndpoint": "Punkt końcowy Streamable HTTP", "directMcpBearerToken": "Token Bearer (opcjonalnie)", "directMcpCustomHeaders": "Własne nagłówki (opcjonalnie)", "directMcpCustomHeadersHint": "Jeden na wiersz: Nazwa: Wartość", "directMcpTestConnection": "Testuj połączenie", "directMcpTesting": "Testowanie połączenia…", "directMcpTestSucceeded": "{count, plural, one{Połączono — znaleziono {count} narzędzie.} few{Połączono — znaleziono {count} narzędzia.} many{Połączono — znaleziono {count} narzędzi.} other{Połączono — znaleziono {count} narzędzia.}}", "@directMcpTestSucceeded": {"placeholders":{"count":{"type":"int"}}}, "directMcpTestFailed": "Nie udało się pobrać listy narzędzi z tego serwera MCP.", "directMcpSaveFailed": "Nie można zapisać tego serwera MCP.", "directMcpLoadFailed": "Nie udało się wczytać serwerów MCP z bezpiecznego magazynu.", "directMcpMissing": "Ten serwer MCP już nie istnieje.", "directMcpCredentialTransferTitle": "Użyć danych logowania z nowym serwerem?", "directMcpCredentialTransferMessage": "Spowoduje to wysłanie tokena Bearer i własnych nagłówków do nowego serwera. Kontynuuj tylko wtedy, gdy mu ufasz. Anuluj zapisuje serwer bez danych logowania.", "directMcpCredentialTransferConfirm": "Użyj danych logowania", "directMcpDeleteTitle": "Usunąć serwer MCP?", "directMcpDeleteMessage": "Spowoduje to usunięcie serwera „{name}” i jego danych logowania z tego urządzenia.", "@directMcpDeleteMessage": {"placeholders":{"name":{"type":"String"}}}, "directMcpDeleteFailed": "Nie można usunąć tego serwera MCP.", "directMcpAuthMode": "Uwierzytelnianie", "directMcpAuthNone": "Brak", "directMcpAuthBearer": "Token Bearer", "directMcpAuthOAuth": "OAuth", "directMcpOAuthConnect": "Połącz w przeglądarce", "directMcpOAuthReconnect": "Połącz ponownie w przeglądarce", "directMcpOAuthDisconnect": "Rozłącz OAuth", "directMcpOAuthPending": "Oczekiwanie na autoryzację w przeglądarce…", "directMcpOAuthConnected": "Połączono przez OAuth.", "directMcpOAuthConnectionDetails": "Połączono z {issuerHost} · {scopes}", "@directMcpOAuthConnectionDetails": {"placeholders":{"issuerHost":{"type":"String"},"scopes":{"type":"String"}}}, "directMcpOAuthNoScopes": "Nie zgłoszono zakresów", "directMcpOAuthConnectFailed": "Nie udało się połączyć tego serwera MCP przez OAuth.", "directMcpOAuthDisconnectFailed": "Nie udało się rozłączyć OAuth od tego serwera MCP.", "directMcpApprovalTitle": "Zgoda na narzędzie", "directMcpApprovalAllowOnce": "Zezwól raz", "directMcpApprovalAllowSession": "Zezwól na czas sesji", "directMcpApprovalAllowAlways": "Zawsze zezwalaj", "directMcpApprovalAlwaysTitle": "Zawsze zezwalać na to narzędzie?", "directMcpApprovalAlwaysMessage": "{serverName} będzie mógł uruchamiać {toolName} bez ponownego pytania. Zgoda zostanie automatycznie cofnięta, jeśli zmieni się schemat narzędzia.", "@directMcpApprovalAlwaysMessage": {"placeholders":{"serverName":{"type":"String"},"toolName":{"type":"String"}}}, "directMcpApprovalSaveFailed": "Nie udało się zapamiętać tej zgody. Możesz spróbować ponownie lub wybrać inną opcję.", "directMcpApprovalDeny": "Odrzuć", "directMcpApprovalAllowed": "Zezwolono raz", "directMcpApprovalAllowedSession": "Zezwolono na czas sesji", "directMcpApprovalAllowedAlways": "Zawsze dozwolone", "directMcpApprovalDenied": "Odrzucono", "directMcpApprovalExpired": "Zgoda wygasła", "directMcpRememberedApprovalsTitle": "Zawsze dozwolone narzędzia", "directMcpRememberedApprovalsSubtitle": "Właśnie te narzędzia mogą działać bez pytania, dopóki ich serwer i schemat wejściowy pozostają bez zmian.", "directMcpRememberedApprovalRevoke": "Cofnij", "directMcpRememberedApprovalsRevokeAll": "Cofnij wszystkie", "directMcpRememberedApprovalRevokeFailed": "Nie udało się cofnąć zapamiętanej zgody."
   ,"directMcpContentAction": "Zawartość MCP"
@@ -9811,5 +9833,194 @@
   "knowledgeBaseEntire": "Cała baza wiedzy",
   "@knowledgeBaseEntire": {
     "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
+  },
+  "chatBackendSignInRequired": "Zaloguj się do {backend}, a potem spróbuj ponownie.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Oxee Hermes nie jest skonfigurowany. Połącz go w Ustawienia → Oxee Hermes, a potem spróbuj ponownie.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "Ten model nie jest już dostępny. Wybierz inny model, a potem spróbuj ponownie.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Oxee Hermes jest wyłączony. Włącz go w Ustawienia → Oxee Hermes, a potem spróbuj ponownie.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Narzędzie wymaga zgody: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "Odrzucono: {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Zobacz wynik: {name}",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "Przygotowywanie: {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "Wykonywanie: {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "Nie ukończono: {name}",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "Niepowodzenie: {name}",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "Uruchamianie: {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "Użyto: {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Szczegóły",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Wejście",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Pokaż wszystko ({count, plural, one{{count} znak} few{{count} znaki} many{{count} znaków} other{{count} znaku}})",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "Podgląd będzie dostępny po zakończeniu odpowiedzi.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Osadzone wyjście",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "Podgląd osadzonego wyjścia wczytuje się na żądanie.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "Osadzony podgląd",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "Wczytaj osadzony podgląd, gdy będzie potrzebny.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "Nie udało się wczytać osadzonej zawartości.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "Nie udało się wczytać osadzonej zawartości (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "Podgląd HTML",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "Podgląd SVG",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "Wczytaj podgląd SVG",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Oxee Hermes przyjmuje pliki tylko we własnych czatach.",
+  "hermesFilesOnlyForHermesModels": "Pliki dodane dla Oxee Hermes trafiają tylko do Oxee Hermes. Wybierz model Oxee Hermes albo je usuń.",
+  "labsTitle": "Laboratorium",
+  "labsArchivedChats": "Natywne zarchiwizowane czaty",
+  "labsFooter": "Wypróbuj natywne wersje niektórych ekranów. Mogą się zmienić lub zniknąć. Sesje Oxee Hermes mają własną listę Archiwum.",
+  "labsChatList": "Natywna lista czatów",
+  "labsChatListFooter": "Ta lista czatów jest nowa. W jej historii Oxee Hermes nie ma jeszcze „Zaplanowani agenci”, „Boty”, „Pokoje” ani „Przełącz połączenie”; wyłącz ją, aby je przywrócić. Dopóki Oxee Hermes jest jedynym backendem, pasek boczny pozostaje bez zmian.",
+  "chatListSectionExpanded": "Rozwinięte",
+  "chatListSectionCollapsed": "Zwinięte",
+  "archivedChatsEmpty": "Brak zarchiwizowanych czatów",
+  "chatShowEarlier": "Pokaż starsze",
+  "chatShowEarlierFailed": "Nie udało się wczytać wcześniejszych wiadomości. Spróbuj ponownie.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "Wspomnienia są wyłączone na tym serwerze.",
+  "ttsVoiceRequiresNetwork": "Wymaga sieci",
+  "@ttsVoiceRequiresNetwork": {
+    "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
+  },
+  "voiceCallPowerSaveBlocked": "Tryb oszczędzania energii może blokować rozpoznawanie mowy na urządzeniu. Wyłącz oszczędzanie energii lub przełącz zamianę mowy na tekst na Serwer.",
+  "@voiceCallPowerSaveBlocked": {
+    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
   }
 }

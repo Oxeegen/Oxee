@@ -193,6 +193,7 @@ impl ChannelPane {
                     c.channel_mode = true;
                     c.inline_model = false;
                     c.compare_ui = false;
+                    c.edit_last = false;
                     c.new_chat = false;
                     c
                 })
@@ -222,7 +223,7 @@ impl ChannelPane {
             cx.observe_window_activation(window, |this, window, cx| this.report_front(window, cx)),
             // The picker's keys, ahead of the window's own bindings (Esc is
             // Stop Generating there), as the composer takes its menu's.
-            cx.intercept_keystrokes({
+            crate::shell::app_prompt::intercept_behind(cx, {
                 let weak = pane.clone();
                 move |event, window, cx| {
                     let Some(this) = weak.upgrade() else {
@@ -776,7 +777,7 @@ impl ChannelPane {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let downloads = dirs_downloads();
+        let downloads = conduit_daemon::paths::downloads();
         let name = crate::stores::files::safe_name(&reply.filename);
         let rx = cx.prompt_for_new_path(&downloads, Some(&name));
         let stores = self.stores.clone();
@@ -1362,13 +1363,6 @@ pub fn strip_mentions(content: &str) -> String {
     }
     out.push_str(rest);
     out
-}
-
-fn dirs_downloads() -> std::path::PathBuf {
-    std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .map(|h| h.join("Downloads"))
-        .unwrap_or_else(std::env::temp_dir)
 }
 
 #[cfg(test)]

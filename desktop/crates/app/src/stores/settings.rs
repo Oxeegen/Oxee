@@ -101,6 +101,9 @@ fn app_preferences_of(
         ui_font_size: Some(a.effective_text_size().round() as i64),
         locale_code: locale.map(|l| l.replace('_', "-")),
         clear_locale_code: locale.is_none(),
+        drawer_show_pinned: None,
+        drawer_show_folders: None,
+        drawer_show_recent: None,
     }
 }
 
@@ -414,7 +417,7 @@ impl SettingsStore {
     /// Why `stroke` can't be the Quick Ask chord: it needs ⌘ or ⌥, and the
     /// app's own shortcuts keep theirs (the hotkey would swallow them).
     pub fn quick_ask_conflict(&self, stroke: &KeyStroke) -> Option<RecordMessage> {
-        if !stroke.is_chord() {
+        if !stroke.has_modifier() {
             return Some(RecordMessage::NeedsModifier);
         }
         if let Some(command) = crate::keymap::fixed_conflict(stroke, None) {
@@ -538,10 +541,9 @@ mod tests {
         gpui_kit::Keystroke::parse_with_os(source, os).unwrap()
     }
 
-    fn store(dir: &str, system_dark: bool) -> SettingsStore {
-        let path = std::env::temp_dir()
-            .join(format!("conduit-settings-{dir}-{}", std::process::id()))
-            .join("desktop-preferences.json");
+    /// A store saving into a folder of the test's own, kept until the test ends.
+    fn store(system_dark: bool) -> SettingsStore {
+        let path = crate::temp_dir_kept_for_test().join("desktop-preferences.json");
         SettingsStore::new(
             Preferences::default(),
             path,
@@ -553,14 +555,20 @@ mod tests {
     #[gpui_kit::test]
     fn applying_installs_the_conduit_and_kit_themes(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let settings = cx.new(|_| store("apply", false));
+        let settings = cx.new(|_| store(false));
         settings.update(cx, |s, cx| s.apply(cx));
         cx.update(|cx| {
             let t = cx.global::<ConduitTheme>();
             assert_eq!(t.palette_id.as_ref(), "conduit");
             assert!(!t.dark);
-            // The locked design, with the default settings.
-            assert_eq!(t.prefs.sidebar, SidebarStyle::Material);
+            // The locked design, with the default settings; off the Mac
+            // nothing shows through a material sidebar, so it is solid.
+            let sidebar = if cfg!(target_os = "macos") {
+                SidebarStyle::Material
+            } else {
+                SidebarStyle::Surface
+            };
+            assert_eq!(t.prefs.sidebar, sidebar);
             assert_eq!(t.prefs.density, Density::Compact);
             assert_eq!(t.prefs.user_message, UserMessageStyle::Bubble);
             assert_eq!(t.prefs.toolbar, ToolbarLayout::Pill);
@@ -605,7 +613,7 @@ mod tests {
     #[gpui_kit::test]
     fn system_mode_follows_the_system(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let settings = cx.new(|_| store("system", false));
+        let settings = cx.new(|_| store(false));
         settings.update(cx, |s, cx| s.apply(cx));
         settings.update(cx, |s, cx| s.set_system_dark(true, cx));
         cx.update(|cx| assert!(cx.global::<ConduitTheme>().dark));
@@ -621,7 +629,7 @@ mod tests {
     #[gpui_kit::test]
     fn locale_override_and_shortcuts_persist(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let settings = cx.new(|_| store("locale", false));
+        let settings = cx.new(|_| store(false));
         settings.update(cx, |s, cx| s.apply(cx));
         settings.update(cx, |s, cx| s.set_locale(Some("ja".into()), cx));
         cx.update(|cx| assert_eq!(cx.global::<L10n>().locale(), "ja"));
@@ -656,7 +664,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn desktop_settings_save_and_announce(cx: &mut TestAppContext) {
-        let settings = cx.new(|_| store("desktop", false));
+        let settings = cx.new(|_| store(false));
         let events = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
         cx.update(|cx| {
             let events = events.clone();
@@ -684,7 +692,7 @@ mod tests {
     #[gpui_kit::test]
     fn a_profile_without_its_file_takes_the_daemons_preferences(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
-        let settings = cx.new(|_| store("adopt", false));
+        let settings = cx.new(|_| store(false));
         // A first run: no file yet.
         let path = settings.read_with(cx, |s, _| s.path.clone());
         let _ = std::fs::remove_file(&path);
@@ -694,6 +702,7 @@ mod tests {
             theme_palette_id: "catppuccin".into(),
             ui_font_size: 16,
             locale_code: Some("zh-Hant".into()),
+            ..Default::default()
         };
         settings.update(cx, |s, cx| s.adopt_app_preferences(&stored, cx));
         settings.read_with(cx, |s, _| {
@@ -717,7 +726,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn recording_the_quick_ask_shortcut(cx: &mut TestAppContext) {
-        let settings = cx.new(|_| store("quick-ask", false));
+        let settings = cx.new(|_| store(false));
         // Turning Quick Ask off ends its recording: keys go back to the app.
         settings.update(cx, |s, cx| {
             s.record_quick_ask(true, cx);
@@ -751,12 +760,28 @@ mod tests {
             s.reset_shortcut(ShortcutAction::NewChat, cx);
         });
         settings.update(cx, |s, cx| s.record_quick_ask(true, cx));
-        // A bare key is refused; an app shortcut's chord conflicts.
-        assert!(settings.update(cx, |s, cx| s.record(&key("space"), cx)));
-        settings.read_with(cx, |s, _| {
-            assert_eq!(s.quick_ask_message, Some(RecordMessage::NeedsModifier));
-            assert!(s.recording_quick_ask);
-        });
+        // A bare key is refused, a function key too (the hotkey would take
+        // it from every app; in-app shortcuts may use one off the Mac); an
+        // app shortcut's chord conflicts.
+        for bare in ["space", "f8"] {
+            assert!(settings.update(cx, |s, cx| s.record(&key(bare), cx)));
+            settings.read_with(cx, |s, _| {
+                assert_eq!(
+                    s.quick_ask_message,
+                    Some(RecordMessage::NeedsModifier),
+                    "{bare}"
+                );
+                assert!(s.recording_quick_ask);
+            });
+        }
+        let stored_f8 = crate::prefs::DesktopPrefs {
+            quick_ask_shortcut: "f8".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            stored_f8.quick_ask_stroke(),
+            crate::keymap::decode(crate::prefs::DEFAULT_QUICK_ASK_SHORTCUT).unwrap()
+        );
         assert!(settings.update(cx, |s, cx| s.record(&key("secondary-k"), cx)));
         settings.read_with(cx, |s, _| {
             assert_eq!(
@@ -809,7 +834,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn recording_a_shortcut(cx: &mut TestAppContext) {
-        let settings = cx.new(|_| store("record", false));
+        let settings = cx.new(|_| store(false));
         // Not recording: keystrokes pass through.
         assert!(!settings.update(cx, |s, cx| s.record(&key("secondary-b"), cx)));
         settings.update(cx, |s, cx| {
@@ -857,7 +882,7 @@ mod tests {
     #[gpui_kit::test]
     fn fixed_chords_are_refused_with_their_command(cx: &mut TestAppContext) {
         use crate::keymap::FixedCommand;
-        let settings = cx.new(|_| store("fixed", false));
+        let settings = cx.new(|_| store(false));
         // ⌘R is Regenerate's (Chat menu), not free for New Chat.
         settings.update(cx, |s, cx| s.record_for(Some(ShortcutAction::NewChat), cx));
         assert!(settings.update(cx, |s, cx| s.record(&key("secondary-r"), cx)));
@@ -885,15 +910,16 @@ mod tests {
             assert_eq!(s.recording, None);
             assert!(s.prefs.shortcuts.is_empty());
         });
-        // Quick Ask can't take ⌘Q.
+        // Quick Ask can't take ⌘W (Close Window's on every OS; Windows
+        // binds no Quit).
         settings.update(cx, |s, cx| s.record_quick_ask(true, cx));
-        assert!(settings.update(cx, |s, cx| s.record(&key("secondary-q"), cx)));
+        assert!(settings.update(cx, |s, cx| s.record(&key("secondary-w"), cx)));
         settings.read_with(cx, |s, _| {
             assert_eq!(
                 s.quick_ask_message,
                 Some(RecordMessage::ConflictFixed {
-                    stroke: KeyStroke::new("q").primary(),
-                    command: FixedCommand::Quit
+                    stroke: KeyStroke::new("w").primary(),
+                    command: FixedCommand::CloseWindow
                 })
             );
         });

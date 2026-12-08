@@ -3,6 +3,10 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'capabilities.freezed.dart';
 part 'capabilities.g.dart';
 
+/// A namespace of methods ([ConduitMethods]) that a host may not serve at
+/// all ([Capabilities.notOffered]).
+enum HostNamespace { speech, calls, apple, location }
+
 /// What the currently connected core can actually do.
 ///
 /// The UI gates navigation and affordances on these flags rather than probing
@@ -37,6 +41,15 @@ abstract class Capabilities with _$Capabilities {
     /// Settings' Advanced is on (as the phone shows them).
     @Default(false) bool scheduledTasks,
 
+    /// The account in use is an admin on its Open WebUI server: the Admin
+    /// Panel (`admin.*`) is offered.
+    @Default(false) bool adminPanel,
+
+    /// The Admin Panel offers groups (`admin.groups.*`): not on a server
+    /// known to be older than Open WebUI 0.12, which has no group hierarchy
+    /// and no members route.
+    @Default(false) bool adminGroups,
+
     /// Hermes is the only backend: its sessions take the chats' place, and
     /// Open WebUI's own sections are hidden.
     @Default(false) bool hermesOnly,
@@ -56,6 +69,11 @@ abstract class Capabilities with _$Capabilities {
     @Default(false) bool webhooks,
     @Default(false) bool memories,
     @Default(false) bool codeInterpreter,
+
+    /// The server runs a code block when asked (Run on a Python block of an
+    /// Open WebUI chat, `chats.runCode`): code execution on, its engine
+    /// the server's own.
+    @Default(false) bool codeExecution,
     @Default(false) bool imageGeneration,
     @Default(false) bool webSearch,
 
@@ -82,6 +100,11 @@ abstract class Capabilities with _$Capabilities {
     @Default(false) bool messageRating,
     @Default(false) bool tags,
     @Default(false) bool bulkSelection,
+
+    /// Namespaces this host does not serve at all, whatever the account:
+    /// every method in them answers `rpc.unsupported`. A host sharing an
+    /// app's own core (the phone) leaves all of these to the app.
+    @Default(<HostNamespace>[]) List<HostNamespace> notOffered,
 
     /// A LibreChat account owns the chats, and what its role may use there.
     /// Null otherwise.

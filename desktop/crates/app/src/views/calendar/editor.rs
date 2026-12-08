@@ -896,6 +896,11 @@ impl EventEditor {
 }
 
 impl SheetBody for EventEditor {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        self.on_choice(choice, cx);
+    }
+
     fn busy(&self, _: &App) -> bool {
         self.saving
     }
@@ -1184,12 +1189,11 @@ impl Render for EventEditor {
             })
             .on_key_down(cx.listener(|this, e: &gpui_kit::KeyDownEvent, window, cx| {
                 let k = &e.keystroke;
-                if (k.key == "enter" || k.key == "s") && k.modifiers.platform {
+                if (k.key == "enter" || k.key == "s") && crate::keymap::held(&k.modifiers).primary {
                     this.save(window, cx);
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|this, a: &SettingsChoice, _, cx| this.on_choice(a, cx)))
             .children(body)
     }
 }

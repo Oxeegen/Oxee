@@ -1,6 +1,6 @@
 name: conduit
 description: Open-source mobile client for Open-WebUI
-version: 4.3.2+156
+version: 4.3.4+159
 publish_to: 'none'
 
 environment:
@@ -19,6 +19,7 @@ workspace:
   - packages/conduit_ddgs
   - packages/conduit_markdown
   - packages/conduit_protocol
+  - packages/conduit_services
   - packages/conduit_theme
   - apps/daemon
 
@@ -37,6 +38,12 @@ dependencies:
     path: packages/conduit_core
   conduit_markdown:
     path: packages/conduit_markdown
+  # The protocol and its services, for screens in the app's own process
+  # (lib/platform/protocol_channel_host.dart; off by a build define).
+  conduit_protocol:
+    path: packages/conduit_protocol
+  conduit_services:
+    path: packages/conduit_services
   conduit_theme:
     path: packages/conduit_theme
 

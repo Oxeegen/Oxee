@@ -12,6 +12,8 @@ Future<void> _sendMessageInternal(
   ChatSendVoiceContext? voice,
   void Function()? onTurnStarted,
   List<FileUploadState>? attachmentStates,
+  bool backendPrepared = false,
+  String? filesHermesConnection,
 ]) async {
   final libreChatSelected = ref.read(selectedModelProvider) as Model?;
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
@@ -35,29 +37,28 @@ Future<void> _sendMessageInternal(
   if (isLibreChatConversation(libreChatActive)) {
     throw StateError('A LibreChat chat continues only with a LibreChat model.');
   }
-  final hermesSelectedAtStart = ref.read(selectedModelProvider) as Model?;
-  if (hermesSelectedAtStart != null && isHermesModel(hermesSelectedAtStart)) {
-    // Before anything below is captured: switching connections replaces the
-    // Hermes runtime and the selected model.
-    final ownerBeforeOffer = captureChatMutationOwner(
-      ref,
-      ref.read(activeConversationProvider) as Conversation?,
-    );
-    final offer = _offerHermesConnectionSwitchForMixedChat(ref);
-    if (offer is Future<void>) {
-      await offer;
-      // The user may have opened another chat while the prompt or the switch
-      // ran; this text belongs to the chat it was typed in. Thrown so the
-      // composer keeps the text instead of treating it as sent.
-      if (!chatMutationTokenStillActive(ref, ownerBeforeOffer)) {
-        throw StateError(
-          'The conversation changed while preparing the message.',
-        );
-      }
-    }
+  // Before anything below is captured: switching connections replaces the
+  // Hermes runtime and the selected model. Thrown refusals keep the
+  // composer's text, as for any send that did not go.
+  if (!backendPrepared &&
+      _hermesConnectionSwitchOffered(
+        ref,
+        ref.read(selectedModelProvider) as Model?,
+      )) {
+    await prepareChatTurnBackend(ref);
   }
   final conversationAtSendStart =
       ref.read(activeConversationProvider) as Conversation?;
+  // The files' states the Hermes check reads are the ones the send takes.
+  final sentStates =
+      attachmentStates ??
+      ref.read(attachedFilesProvider) as List<FileUploadState>;
+  _refuseHermesFilesOutsideHermesChats(
+    ref,
+    chat: conversationAtSendStart,
+    attachments: attachments,
+    states: sentStates,
+  );
   final sendMutationOwner = captureChatMutationOwner(
     ref,
     conversationAtSendStart,
@@ -108,6 +109,16 @@ Future<void> _sendMessageInternal(
   final HermesBackendService? hermesServiceGeneration = usesHermes
       ? ref.read(hermesApiServiceProvider)
       : null;
+  // Files held for one Hermes connection go to it alone. Every later wait
+  // ends the send if the connection changes from this one.
+  if (filesHermesConnection != null &&
+      (hermesServiceGeneration == null ||
+          hermesConnectionIdentity(hermesServiceGeneration.config) !=
+              filesHermesConnection)) {
+    throw const HermesChatInputException(
+      'These files were attached for another Hermes connection.',
+    );
+  }
   final resolvedDirectRoute = await _resolveDirectRoute(
     ref,
     selectedModelCandidate,
@@ -166,7 +177,7 @@ Future<void> _sendMessageInternal(
   final directAttachmentFacts = _durableAttachmentFactsFromState(
     ref,
     attachments ?? const <String>[],
-    states: attachmentStates,
+    states: sentStates,
   );
   final directAttachmentNames = <String>[
     for (final attachment in attachments ?? const <String>[])
@@ -204,7 +215,7 @@ Future<void> _sendMessageInternal(
           selectedModel: selectedModel,
           text: message,
           attachmentIds: attachments,
-          attachmentStates: attachmentStates,
+          attachmentStates: sentStates,
           contextAttachments: contextAttachments,
         )
       : null;
@@ -212,7 +223,7 @@ Future<void> _sendMessageInternal(
       ? await _prepareDirectDocuments(
           ref,
           attachmentIds: attachments,
-          attachmentStates: attachmentStates,
+          attachmentStates: sentStates,
           supportsOpenRouterPdfInputs:
               directRoute.profile.supportsOpenRouterPdfInputs,
         )
@@ -244,10 +255,7 @@ Future<void> _sendMessageInternal(
 
   if (attachments != null && preparedHermesTurn == null) {
     final trayNames = <String, String>{
-      for (final file
-          in attachmentStates ??
-              ref.read(attachedFilesProvider) as List<FileUploadState>)
-        ?file.fileId: file.fileName,
+      for (final file in sentStates) ?file.fileId: file.fileName,
     };
     for (final attachment in attachments) {
       if (attachment.startsWith('data:image/')) {
@@ -686,7 +694,7 @@ Future<void> _sendMessageInternal(
             owner = resolvedOwner;
             directStopIndex!.rebind(directIndexedRunKey!, nextKey);
             directIndexedRunKey = nextKey;
-            sendHandle._bindOwnerScope(resolvedOwner.scopedConversationId);
+            sendHandle._bindOwnerScope(resolvedOwner.mutationOwnerScope);
           }
           return rebound;
         },
@@ -788,8 +796,8 @@ Future<void> _sendMessageInternal(
         systemPrompt: currentConversation?.systemPrompt,
       );
       // The turn is in the chat and goes to its run, which this send waits
-      // out to the end, tool approvals included.
-      onTurnStarted?.call();
+      // out to the end, tool approvals included. Signal turn start only after
+      // dispatch preflight checks pass and the run is registered.
       await _dispatchDirectRunFromChat(
         ref,
         route: directRoute,
@@ -807,6 +815,7 @@ Future<void> _sendMessageInternal(
             preparedDirectDocuments?.ephemeralFilePartsByAttachmentId ??
             const <String, DirectFilePart>{},
         sendHandle: sendHandle,
+        onRunStarting: onTurnStarted,
       );
       if (_isDirectConversationOwnerActive(ref, runOwner) &&
           identical(ref.read(contextAttachmentsProvider), contextAttachments)) {
@@ -824,6 +833,7 @@ Future<void> _sendMessageInternal(
               owner: authChangedOwner,
               assistantMessageId: assistantMessageId,
               isCurrentGeneration: () => registry.isLatest(reservation),
+              partial: error.partial,
             );
           } catch (settlementError, stackTrace) {
             DebugLogger.error(
@@ -1116,7 +1126,7 @@ Future<void> _sendMessageInternal(
           final updatedConversation = localConversation.copyWith(
             id: serverConversation.id,
             messages: currentMessages,
-            folderId: serverConversation.folderId ?? pendingFolderId,
+            folderId: serverConversation.folderId,
           );
           sendHandle._bindConversation(updatedConversation);
           ref

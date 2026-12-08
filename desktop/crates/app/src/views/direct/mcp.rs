@@ -714,6 +714,11 @@ impl McpServerSheet {
 }
 
 impl SheetBody for McpServerSheet {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        self.on_choice(choice, cx);
+    }
+
     fn footer(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let l10n = cx.l10n().clone();
         let can_save = self.can_save(cx);
@@ -789,6 +794,16 @@ impl SheetBody for McpServerSheet {
             }
         })
         .detach();
+    }
+
+    /// Edits not saved: Quit asks first, as Esc does.
+    fn unsaved(&self, cx: &App) -> bool {
+        self.is_dirty(cx)
+    }
+
+    /// A save out: Quit waits (as Esc does), with a beep.
+    fn busy(&self, _: &App) -> bool {
+        self.busy
     }
 
     fn label(&self, cx: &App) -> SharedString {
@@ -926,7 +941,6 @@ impl Render for McpServerSheet {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .on_action(cx.listener(|this, a: &SettingsChoice, _, cx| this.on_choice(a, cx)))
             .child(
                 div()
                     .flex()
@@ -945,7 +959,10 @@ impl Render for McpServerSheet {
                             .text_size(px(t.metrics.small + 0.5))
                             .line_height(relative(1.4))
                             .text_color(t.roles.text_subtle)
-                            .child(l10n.desktop_mcp_editor_subtitle()),
+                            .child(crate::l10n::mac_or_pc(
+                                l10n.desktop_mcp_editor_subtitle(),
+                                l10n.desktop_mcp_editor_subtitle_pc(),
+                            )),
                     ),
             )
             .child(grouped(
@@ -1002,7 +1019,7 @@ mod tests {
 
     fn bench(cx: &mut TestAppContext) -> (Entity<McpServerSheet>, &mut VisualTestContext) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-mcp-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)

@@ -802,6 +802,7 @@ impl NotePane {
             id: Some(self.id.clone()),
             title: title.clone(),
             ops: Some(ops.clone()),
+            markdown: None,
             page_id: Some(self.page_id.clone()),
             base_ops: Some(self.base_ops.clone()),
             account_id: self.opened_under.clone(),
@@ -1060,6 +1061,7 @@ impl NotePane {
             id: None,
             title,
             ops: Some(ops),
+            markdown: None,
             page_id: None,
             base_ops: None,
             account_id: self.opened_under.clone(),
@@ -1704,7 +1706,7 @@ impl NotePane {
     }
 
     fn download(&mut self, file: FileRef, name: String, cx: &mut Context<Self>) {
-        let downloads = dirs_downloads();
+        let downloads = conduit_daemon::paths::downloads();
         let ask = cx.prompt_for_new_path(&downloads, Some(&name));
         let staged = stage_file(file, &name, cx);
         let toasts = self.stores.toasts.clone();
@@ -2191,6 +2193,10 @@ impl NotePane {
                 .shortcut(Some(SharedString::from(chord.to_string())))
                 .on_click(h)
         };
+        // The chords as this OS writes them, from the table the editor's
+        // keys follow.
+        let keys =
+            |key: crate::keymap::AreaKey| crate::keymap::shown(&crate::keymap::area_stroke(key));
         let style_label = match kind {
             BlockKind::Heading(1) => l.desktop_note_style_title(),
             BlockKind::Heading(2) => l.desktop_note_style_heading(),
@@ -2243,7 +2249,7 @@ impl NotePane {
                 "note-bold",
                 IconName::Bold,
                 l.desktop_note_bold(),
-                "⌘B",
+                &keys(crate::keymap::AreaKey::Bold),
                 marks.bold,
                 mark(Mark::Bold),
             ))
@@ -2251,7 +2257,7 @@ impl NotePane {
                 "note-italic",
                 IconName::Italic,
                 l.desktop_note_italic(),
-                "⌘I",
+                &keys(crate::keymap::AreaKey::Italic),
                 marks.italic,
                 mark(Mark::Italic),
             ))
@@ -2259,7 +2265,7 @@ impl NotePane {
                 "note-strike",
                 IconName::Strikethrough,
                 l.desktop_note_strikethrough(),
-                "⇧⌘X",
+                &keys(crate::keymap::AreaKey::Strikethrough),
                 marks.strike,
                 mark(Mark::Strike),
             ))
@@ -2267,7 +2273,7 @@ impl NotePane {
                 "note-code",
                 IconName::Code,
                 l.desktop_note_code(),
-                "⌘E",
+                &keys(crate::keymap::AreaKey::Code),
                 marks.code,
                 mark(Mark::Code),
             ))
@@ -2275,7 +2281,7 @@ impl NotePane {
                 "note-link",
                 IconName::Link,
                 l.desktop_note_link(),
-                "⌘K",
+                &keys(crate::keymap::AreaKey::Link),
                 marks.link.is_some(),
                 link,
             ))
@@ -2284,7 +2290,7 @@ impl NotePane {
                 "note-bullets",
                 IconName::List,
                 l.desktop_note_bulleted_list(),
-                "⇧⌘7",
+                &keys(crate::keymap::AreaKey::BulletedList),
                 kind == BlockKind::Bullet,
                 style(BlockKind::Bullet),
             ))
@@ -2292,7 +2298,7 @@ impl NotePane {
                 "note-numbers",
                 IconName::ListOrdered,
                 l.desktop_note_numbered_list(),
-                "⇧⌘9",
+                &keys(crate::keymap::AreaKey::NumberedList),
                 kind == BlockKind::Ordered,
                 style(BlockKind::Ordered),
             ))
@@ -2300,7 +2306,7 @@ impl NotePane {
                 "note-checklist",
                 IconName::ListTodo,
                 l.desktop_note_checklist(),
-                "⇧⌘8",
+                &keys(crate::keymap::AreaKey::Checklist),
                 matches!(kind, BlockKind::Check(_)),
                 style(BlockKind::Check(false)),
             ))
@@ -2308,7 +2314,7 @@ impl NotePane {
                 "note-quote",
                 IconName::TextQuote,
                 l.desktop_note_quote(),
-                "⌘'",
+                &keys(crate::keymap::AreaKey::Quote),
                 kind == BlockKind::Quote,
                 style(BlockKind::Quote),
             ))
@@ -2316,7 +2322,7 @@ impl NotePane {
                 "note-code-block",
                 IconName::SquareCode,
                 l.desktop_note_code_block(),
-                "⌥⌘C",
+                &keys(crate::keymap::AreaKey::CodeBlock),
                 kind == BlockKind::Code,
                 style(BlockKind::Code),
             ))
@@ -2488,7 +2494,12 @@ impl NotePane {
                         l.desktop_find_previous(),
                     )
                     .size(26., 14.)
-                    .shortcut(Some("⇧⌘G".into()))
+                    .shortcut(Some(
+                        crate::keymap::shown(&crate::keymap::fixed_stroke(
+                            crate::keymap::FixedCommand::FindPrevious,
+                        ))
+                        .into(),
+                    ))
                     .disabled(count == 0)
                     .on_click(step(false)),
                 )
@@ -2499,7 +2510,12 @@ impl NotePane {
                         l.desktop_find_next(),
                     )
                     .size(26., 14.)
-                    .shortcut(Some("⌘G".into()))
+                    .shortcut(Some(
+                        crate::keymap::shown(&crate::keymap::fixed_stroke(
+                            crate::keymap::FixedCommand::FindNext,
+                        ))
+                        .into(),
+                    ))
                     .disabled(count == 0)
                     .on_click(step(true)),
                 )
@@ -3093,12 +3109,6 @@ pub fn normalize_url(url: String) -> String {
     }
 }
 
-fn dirs_downloads() -> std::path::PathBuf {
-    std::env::var_os("HOME")
-        .map(|h| std::path::PathBuf::from(h).join("Downloads"))
-        .unwrap_or_else(std::env::temp_dir)
-}
-
 /// Uploads `path` through the daemon's `/upload`.
 async fn upload(
     http: Option<conduit_daemon::http::HttpClient>,
@@ -3452,10 +3462,9 @@ mod tests {
                 })
                 .unwrap())
             });
-            let scratch =
-                std::env::temp_dir().join(format!("conduit-notes-{}", std::process::id()));
             let stores = cx.update(|cx| {
                 crate::views::test_globals(cx);
+                let scratch = crate::temp_dir_kept_for_test();
                 Stores::for_test(daemon.rpc(), &scratch, cx)
             });
             // Account `a` signed in.

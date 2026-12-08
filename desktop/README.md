@@ -64,7 +64,7 @@ quits, which stops the daemon. `CONDUIT_USER_DATA`, `CONDUIT_LOGS` and
 ### Live passes (E2E)
 
 `--e2e <scenario>` drives the app over the real daemon against a throwaway
-local Open WebUI 0.13.4 with a fake model, a fake Hermes server and invented
+local Open WebUI 0.13.5 with a fake model, a fake Hermes server and invented
 accounts and chats ([`tool/local_owui`](../tool/local_owui/README.md)). It
 never talks to a real server; CI does not run it. The passes, `--capture`,
 `--probe` and the fixtures are compiled only with the `harness` cargo
@@ -166,7 +166,9 @@ needs no prompt.
 DMG (Apple Silicon, macOS 14+), with Sparkle 2 for updates; `smoke.sh`
 checks a bundle; `appcast.sh` and `publish-appcast.sh` maintain the update
 feed; `.github/workflows/release-desktop.yml` runs it all on `desktop-v*`
-tags and leaves a draft release to publish. Building and signing are in
+tags, with the Windows installer and the Linux packages, and leaves one
+draft release to publish once `packaging/release_gate.sh` passes. Building
+and signing are in
 [docs/BUILDING-DESKTOP.md](../docs/BUILDING-DESKTOP.md); releasing (secrets,
 notarization, the Sparkle key, rehearsals, dSYMs) is in
 [docs/RELEASING-DESKTOP.md](../docs/RELEASING-DESKTOP.md).
@@ -179,10 +181,11 @@ packaging/notices/notices.sh --check                   # the notices bundle.sh g
 
 ## Patched dependencies
 
-`vendor/gpui-pre` is gpui-pre 0.3.11 with three small patches (a file
+`vendor/gpui-pre` is gpui-pre 0.3.11 with four small patches (a file
 dropped right after typing switches GPUI to pointer input, so `on_drop`
 fires; AccessKit's debug tree carries each node's bounds; a newly focused
-element scrolls into view), used through `[patch.crates-io]`.
+element scrolls into view; an element can be an AccessKit live region),
+used through `[patch.crates-io]`.
 `vendor/gpui-pre/PATCHES.md` describes each and how to update it.
 
 ## Checks

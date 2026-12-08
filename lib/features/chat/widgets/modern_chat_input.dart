@@ -47,6 +47,7 @@ import '../../prompts/providers/prompts_providers.dart';
 
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -747,10 +748,18 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (!mounted || _isDeactivated) return;
       final text = ref.read(prefilledInputTextProvider);
       if (text != null && text.isNotEmpty) {
-        _controller.text = text;
-        _controller.selection = TextSelection.collapsed(offset: text.length);
+        final target = ref.read(composerDraftContextProvider);
+        final matchesTarget = _prefillTargetMatcher(target);
         // Clear after applying so it doesn't re-apply on rebuilds
         ref.read(prefilledInputTextProvider.notifier).clear();
+        unawaited(
+          _draftBinding?.applyPrefill(
+            target,
+            text,
+            matchesTarget: matchesTarget,
+            follows: _prefillFollower(matchesTarget),
+          ),
+        );
       }
     });
 
@@ -1263,6 +1272,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Check if we have a callback to handle pasted attachments
     final onPasted = widget.onPastedAttachments;
     if (onPasted == null) return;
+    if (_refuseHermesFilesHere()) return;
 
     final mimeType = content.mimeType;
     final data = content.data;
@@ -1303,6 +1313,26 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
   }
 
+  /// Whether a pasted file for a Hermes model is refused in the open chat,
+  /// which its server keeps with its files ([hermesFilesAllowedInChat]):
+  /// then says so, before anything of it is written or read.
+  bool _refuseHermesFilesHere() {
+    final model = ref.read(selectedModelProvider);
+    if (model == null ||
+        !isHermesModel(model) ||
+        hermesFilesAllowedInChat(ref.read(activeConversationProvider)?.id)) {
+      return false;
+    }
+    if (mounted) {
+      AdaptiveSnackBar.show(
+        context,
+        message: AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats,
+        type: AdaptiveSnackBarType.error,
+      );
+    }
+    return true;
+  }
+
   Future<void> _handleNativePastePayload(
     IosNativePastePayload payload,
     IosNativePasteDispatchLease lease,
@@ -1318,6 +1348,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (widget.onPastedAttachments == null) {
       return;
     }
+    // Before the delivery is claimed: native keeps and reclaims its files.
+    if (payload is IosNativeImagePaste && _refuseHermesFilesHere()) return;
 
     switch (payload) {
       case IosNativeTextPaste():
@@ -3673,6 +3705,47 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     await _hideNativeKeyboardAttachmentPanel();
   }
 
+  bool Function(ComposerDraftContext current) _prefillTargetMatcher(
+    ComposerDraftContext target,
+  ) {
+    final targetFolderId = ref.read(pendingFolderIdProvider);
+    final targetServerId = ref.read(activeServerProvider).value?.id;
+    final targetUserId = ref.read(currentUserProvider2)?.id;
+    final targetAuthSession = ref.read(openWebUiAuthSessionEpochProvider);
+    final folderSuffix = ':${targetFolderId ?? ''}';
+    bool isNewScope(String scope) =>
+        scope == 'new$folderSuffix' ||
+        (scope.startsWith('new:hermes:') && scope.endsWith(folderSuffix));
+    return (current) {
+      if (current.temporary != target.temporary) return false;
+      if (composerDraftKey(current) == composerDraftKey(target)) return true;
+      if (!mounted || _isDeactivated) return false;
+      if (target.chatId.isNotEmpty || current.chatId.isNotEmpty) return false;
+      if (target.owner.backend == current.owner.backend) return false;
+      if (!isNewScope(target.scope) || !isNewScope(current.scope)) return false;
+      return ref.read(pendingFolderIdProvider) == targetFolderId &&
+          ref.read(activeServerProvider).value?.id == targetServerId &&
+          ref.read(currentUserProvider2)?.id == targetUserId &&
+          identical(
+            ref.read(openWebUiAuthSessionEpochProvider),
+            targetAuthSession,
+          );
+    };
+  }
+
+  /// Where an untouched prefill may move with the composer: another new chat
+  /// [matchesTarget] accepts, when the app settled its model. A model the
+  /// person picks, a handoff's included, leaves the prefill behind as it does
+  /// typed text.
+  bool Function(ComposerDraftContext next) _prefillFollower(
+    bool Function(ComposerDraftContext current) matchesTarget,
+  ) =>
+      (next) =>
+          mounted &&
+          !_isDeactivated &&
+          !ref.read(isManualModelSelectionProvider) &&
+          matchesTarget(next);
+
   @override
   Widget build(BuildContext context) {
     ref.listen<bool>(composerAutofocusEnabledProvider, (previous, next) {
@@ -3692,15 +3765,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ref.listen<String?>(prefilledInputTextProvider, (previous, next) {
       final incoming = next?.trim();
       if (incoming == null || incoming.isEmpty) return;
+      final target = ref.read(composerDraftContextProvider);
+      final matchesTarget = _prefillTargetMatcher(target);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _isDeactivated) return;
-        _controller.text = incoming;
-        _controller.selection = TextSelection.collapsed(
-          offset: incoming.length,
-        );
+        if (ref.read(prefilledInputTextProvider) != next) return;
         try {
           ref.read(prefilledInputTextProvider.notifier).clear();
         } catch (_) {}
+        unawaited(
+          _draftBinding?.applyPrefill(
+            target,
+            incoming,
+            matchesTarget: matchesTarget,
+            follows: _prefillFollower(matchesTarget),
+          ),
+        );
       });
     });
     ref.listen<ComposerTextInsertion?>(composerTextInsertionProvider, (

@@ -9,6 +9,8 @@
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -19,6 +21,7 @@
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -32,7 +35,8 @@
     "branchNavigation": true,
     "messageRating": false,
     "tags": true,
-    "bulkSelection": false
+    "bulkSelection": false,
+    "notOffered": []
   },
   "reachability": "reachable",
   "version": "0.11.3",

@@ -92,6 +92,9 @@ pub fn synthetic(n: usize) -> ChatList {
             };
             ChatSummary {
                 unread: false,
+                on_device: false,
+                answering: false,
+                awaiting_approval: false,
                 read_only: false,
                 id: format!("c{i:05}"),
                 title: format!("{} {}", TOPICS[i % TOPICS.len()], i / TOPICS.len() + 1),
@@ -250,6 +253,7 @@ impl Daemon for CannedDaemon {
                             q.split_whitespace().next().unwrap_or_default()
                         )),
                         updated_at_ms: c.updated_at_ms,
+                        summary: Some(c.clone()),
                     })
                     .collect();
                 Ok(serde_json::to_value(ChatSearchResults {
@@ -378,7 +382,7 @@ pub enum Mode {
 
 impl Mode {
     pub fn from_args(args: &[String]) -> Option<Self> {
-        let i = args.iter().position(|a| a == "--fixture")?;
+        let (i, _) = crate::scripted::option_positions(args).find(|(_, a)| *a == "--fixture")?;
         match args.get(i + 1).map(String::as_str) {
             Some("a11y") => Some(Self::A11y),
             Some("notes-perf") => Some(Self::NotesPerf),
@@ -386,11 +390,7 @@ impl Mode {
                 comfortable: args.get(i + 2).is_some_and(|a| a == "comfortable"),
             }),
             Some("shell") => Some(Self::Shell {
-                shots: args
-                    .iter()
-                    .position(|a| a == "--shots")
-                    .and_then(|j| args.get(j + 1))
-                    .map(PathBuf::from),
+                shots: crate::scripted::value(args, "--shots").map(PathBuf::from),
             }),
             _ => None,
         }
@@ -408,7 +408,13 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
         ConnectionOptions {
             paths,
             binary: PathBuf::from("/nonexistent/conduitd"),
-            master_key: Err("fixture".into()),
+            master_key: std::sync::Arc::new(|| {
+                crate::stores::connection::MasterKey::Failed(
+                    conduit_daemon::secrets::SecretError::Store("fixture".into()),
+                )
+            }),
+            key_file: None,
+            key_in_background: false,
             locale: "en".into(),
             client_version: crate::VERSION.into(),
         },
@@ -469,6 +475,7 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
         hermes_admin: cx.new(|_| crate::stores::hermes_admin::HermesAdminStore::new(rpc.clone())),
         sections: cx.new(|_| crate::stores::sections::SectionsStore::load(None)),
         app_settings: cx.new(|_| crate::stores::app_settings::AppSettingsStore::new(rpc.clone())),
+        interface: cx.new(|_| crate::stores::interface::InterfaceStore::new(rpc.clone())),
         calendar: cx.new(|_| crate::stores::calendar::CalendarStore::new(rpc.clone())),
         tasks: cx.new(|_| crate::stores::tasks::TasksStore::new(rpc.clone())),
         hermes_rooms: cx.new(|_| crate::stores::hermes_rooms::HermesRoomsStore::new(rpc.clone())),
@@ -845,5 +852,6 @@ pub fn owui_chat_menu() -> conduit_protocol::ChatMenuAbilities {
         mark_unread: true,
         generate_title: true,
         export: true,
+        tags: true,
     }
 }

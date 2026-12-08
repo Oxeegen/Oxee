@@ -11,10 +11,11 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduitd/conduitd.dart';
+import 'package:conduitd/src/local_whisper.dart';
 import 'package:test/test.dart';
 
-import 'support/fake_openai.dart';
-import 'support/null_sink.dart';
+import '../../../packages/conduit_services/test/support/fake_openai.dart';
+import 'support/runtime.dart';
 
 /// Dictation's daemon side over a Direct connection kept on this computer:
 /// which engine and backend dictation uses, a recording transcribed by the
@@ -43,15 +44,7 @@ void main() {
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('dictation-test');
-    runtime = await CoreRuntime.start(
-      config: BootstrapConfig(
-        sessionToken: 'a' * 43,
-        masterKey: base64.encode(List<int>.generate(32, (i) => i)),
-        userDataDir: temporary.path,
-      ),
-      directories: DaemonDirectories.create(temporary.path),
-      log: DaemonLog(level: 'error', sink: NullSink()),
-    );
+    runtime = await startTestRuntime(temporary);
     provider = await FakeOpenAi.start();
     final direct = DirectService(runtime.container);
     await direct.setPreferred(preferred: true);
@@ -80,8 +73,10 @@ void main() {
     voice = VoiceService(
       runtime.container,
       events: EventBus(),
-      whisperDirectory: Directory('${temporary.path}/whisper'),
-      whisperLibrary: '/nonexistent',
+      local: WhisperTranscriber(
+        Directory('${temporary.path}/whisper'),
+        library: '/nonexistent',
+      ),
     );
     dictation = DictationService(runtime.container, voice: voice);
     drafts = DraftsService(runtime.container, temporary: TemporaryChats());
@@ -281,6 +276,69 @@ void main() {
       throwsA(isA<RpcError>()),
     );
     await recordings.discard(RecordingRef(id: id, folderId: 'crash-folder'));
+  });
+
+  test('services disposed before their windows close leave what was '
+      'recording for the next launch', () async {
+    final services = ProtocolServices(
+      events: EventBus(),
+      system: SystemService(
+        paths: testDaemonPaths,
+        platform: 'macos',
+        daemonVersion: '0.0.0-test',
+        requestStop: (_) {},
+      ),
+      ports: ProtocolHostPorts(window: runtime.window),
+    );
+    addTearDown(services.dispose);
+    addTearDown(services.closeTransports);
+    services.attach(runtime.container);
+    const target = RecordingTarget(folderId: 'disposed-folder');
+    final id = (await services.recordings.begin(
+      target,
+      sessionId: 'still-open',
+    )).id!;
+    await services.recordings.append(
+      RecordingChunk(id: id, pcm: base64Encode(pcm(1))),
+    );
+
+    await services.closeTransports();
+    await services.dispose();
+
+    expect((await recordings.list(target)).recordings.single.byteCount, 32000);
+    await expectLater(
+      services.recordings.append(RecordingChunk(id: id, pcm: '')),
+      throwsA(isA<RpcError>()),
+    );
+    await recordings.discard(RecordingRef(id: id, folderId: 'disposed-folder'));
+  });
+
+  test('a recording still starting when everything closes is not left '
+      'open', () async {
+    final closing = RecordingsService(drafts: drafts, dictation: dictation);
+    final starting = closing.begin(
+      const RecordingTarget(folderId: 'starting-folder'),
+      sessionId: 'quitting',
+    );
+    final refused = expectLater(
+      starting,
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.daemonUnavailable,
+        ),
+      ),
+    );
+    await closing.closeAll();
+
+    await refused;
+    expect(
+      (await recordings.list(
+        const RecordingTarget(folderId: 'starting-folder'),
+      )).recordings,
+      isEmpty,
+    );
   });
 
   test('a temporary chat keeps no recordings', () async {

@@ -7,6 +7,8 @@
   "calendar": true,
   "automations": true,
   "scheduledTasks": true,
+  "adminPanel": true,
+  "adminGroups": false,
   "hermesOnly": false,
   "workspaceModels": false,
   "workspaceKnowledge": true,
@@ -17,6 +19,7 @@
   "webhooks": false,
   "memories": true,
   "codeInterpreter": false,
+  "codeExecution": true,
   "imageGeneration": true,
   "webSearch": true,
   "directConnections": false,
@@ -30,5 +33,6 @@
   "branchNavigation": false,
   "messageRating": false,
   "tags": false,
-  "bulkSelection": true
+  "bulkSelection": true,
+  "notOffered": []
 }

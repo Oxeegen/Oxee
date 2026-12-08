@@ -23,7 +23,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::theme::UI_FONT;
+use conduit_components::theme::ui_font;
 use conduit_components::views::kit::grouped_tones;
 use gpui_kit::base::{Scrollbar, ScrollbarMode};
 use gpui_kit::prelude::*;
@@ -55,6 +55,10 @@ pub const TITLE_BAR: f32 = 28.;
 /// Where every step's column starts under the title bar's room: Back (or
 /// the chooser's mark) sits here on every step.
 pub const SETUP_TOP: f32 = 24.;
+
+/// What the display keeps around the window off the Mac: the OS's title
+/// bar, and on Linux the top bar its display's bounds still include.
+const OS_FRAME: f32 = 80.;
 
 /// How long the window may stay hidden waiting for its chooser: a daemon
 /// slow to answer shows its status card by then.
@@ -193,7 +197,7 @@ impl SetupWindow {
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 cx.background_executor().timer(REVEAL_AFTER).await;
                 let _ = this.update_in(cx, |s, window, cx| {
-                    if reveal(&s.fit, window) {
+                    if reveal(&s.fit, window, cx) {
                         s.refit(window, cx);
                     }
                 });
@@ -330,7 +334,7 @@ fn setup_frame(
         .size_full()
         .flex()
         .flex_col()
-        .font_family(UI_FONT)
+        .font_family(ui_font())
         .bg(page)
         .text_color(t.roles.text)
         .child(div().h(px(TITLE_BAR)).flex_none())
@@ -373,10 +377,10 @@ fn setup_frame(
 }
 
 /// Puts the window on screen, once: whether it did now.
-fn reveal(fit: &Fit, window: &mut Window) -> bool {
+fn reveal(fit: &Fit, window: &mut Window, cx: &mut App) -> bool {
     let now = !fit.shown.replace(true);
     if now {
-        window.activate_window();
+        conduit_components::chrome::activate(window, cx);
     }
     now
 }
@@ -408,13 +412,31 @@ fn resize(height: f32, fit: Rc<Fit>, window: &Window, cx: &mut App) {
         }
         fit.applied.set(Some(height));
         #[cfg(target_os = "macos")]
-        if let Some(ns) = ns {
-            let area =
-                crate::shell::macos::fit_setup_window(&ns, f64::from(height), shown, animate);
-            fit.area.set(area);
-        }
+        let by_appkit = match ns {
+            Some(ns) => {
+                let area =
+                    crate::shell::macos::fit_setup_window(&ns, f64::from(height), shown, animate);
+                fit.area.set(area);
+                true
+            }
+            None => false,
+        };
+        #[cfg(not(target_os = "macos"))]
+        let by_appkit = false;
         if !shown {
-            let _ = handle.update(cx, |_, window, _| reveal(&fit, window));
+            let _ = handle.update(cx, |_, window, cx| reveal(&fit, window, cx));
+        }
+        // A window with no NSWindow (Windows, Linux): GPUI sizes it, up to
+        // what its display has room for, once shown (Windows applies the
+        // frame it opened with as a hidden window comes forward).
+        if !by_appkit {
+            let _ = handle.update(cx, |_, window, cx| {
+                let room = window
+                    .display(cx)
+                    .map(|d| f32::from(d.visible_bounds().size.height) - OS_FRAME);
+                let height = room.map_or(height, |room| height.min(room));
+                window.resize(gpui_kit::size(px(crate::windows::SETUP_WIDTH), px(height)));
+            });
         }
     })
     .detach();
@@ -465,9 +487,13 @@ impl Render for SetupWindow {
         let starting = page == Page::Status
             && !matches!(
                 status,
-                Status::Failed { .. } | Status::StoreUnreadable | Status::VersionMismatch { .. }
+                Status::Failed { .. }
+                    | Status::StoreUnreadable
+                    | Status::NoSecretStore { .. }
+                    | Status::KeychainPrompt { .. }
+                    | Status::VersionMismatch { .. }
             );
-        if !chooser && !starting && reveal(&self.fit, window) {
+        if !chooser && !starting && reveal(&self.fit, window, cx) {
             self.refit(window, cx);
         }
         let probe = chooser.then(|| chooser_probe(self.fit.clone()));
@@ -667,8 +693,7 @@ mod fit_tests {
     ) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::SystemCapabilities>(Capabilities::default());
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-setup-fit-{}", std::process::id()));
+        let scratch = crate::temp_dir_kept_for_test();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -719,6 +744,21 @@ mod fit_tests {
         vcx.run_until_parked();
         assert!(measured.is_some());
         assert_eq!(fit.applied.get(), measured);
+    }
+
+    /// A window with no NSWindow (Windows and Linux) is made as tall as its
+    /// chooser by GPUI, as AppKit makes the Mac's: no scroll bar on the
+    /// chooser.
+    #[gpui_kit::test]
+    fn without_appkit_the_window_takes_the_choosers_height(cx: &mut TestAppContext) {
+        let (_daemon, _session, fit, _view, vcx) = bench(true, cx);
+        draw(vcx);
+        vcx.run_until_parked();
+        let applied = fit.applied.get().expect("the chooser's height was applied");
+        let height = vcx.update(|window, _| f32::from(window.bounds().size.height));
+        assert_eq!(height, applied, "the window kept its first height");
+        let width = vcx.update(|window, _| f32::from(window.bounds().size.width));
+        assert_eq!(width, crate::windows::SETUP_WIDTH);
     }
 
     /// The window asks for the chooser's height, and for the Apple

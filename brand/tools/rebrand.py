@@ -445,6 +445,18 @@ IDENTITY: dict[str, list[tuple[str, str]]] = {
         ("expect(about.repositoryUrl, 'https://github.com/cogwheel0/conduit');",
          "expect(about.repositoryUrl, '" + BRAND["repoUrl"] + "');"),
     ],
+    # The refusal's core copy, split over two literals (so the Hermes rule
+    # does not see a whole translation), must read like the renamed ARB
+    # string hermesFilesOnlyForHermesModels: a folder test compares them.
+    "packages/conduit_core/lib/features/hermes/models/hermes_files_rule.dart": [
+        ("'Files added for Hermes go only to Hermes. Choose a Hermes model, or '",
+         "'Files added for " + HERMES_NAME + " go only to " + HERMES_NAME + ". Choose an " + HERMES_NAME + " model, or '"),
+    ],
+    # MediaService.userAgent is renamed with the other literals.
+    "apps/daemon/test/media_service_test.dart": [
+        ("expect(headers.value(HttpHeaders.userAgentHeader), 'Conduit');",
+         "expect(headers.value(HttpHeaders.userAgentHeader), '" + NAME + "');"),
+    ],
     "lib/features/release_notes/data/release_links.dart": [
         ("'https://play.google.com/store/apps/details?id=" + UPSTREAM_BUNDLE_ID + "'", "'" + BRAND["playStoreUrl"] + "'"),
         ("'https://apps.apple.com/us/app/conduit-open-webui-client/id6749840287?action=write-review'", "'" + BRAND["appStoreReviewUrl"] + "'"),

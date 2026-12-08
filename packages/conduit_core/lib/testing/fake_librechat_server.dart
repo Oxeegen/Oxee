@@ -518,12 +518,24 @@ final class FakeLibreChatServer implements HttpClientAdapter {
       final archived = query['isArchived'] == 'true';
       final pinnedOnly = query['pinned'] == 'true';
       final limit = int.tryParse(query['limit'] ?? '') ?? defaultPageSize;
+      // `getConvosByCursor` with `search`: the conversations whose title or
+      // any message Meilisearch matches, here a case-insensitive phrase.
+      final search = query['search']?.toLowerCase();
+      bool found(Map<String, dynamic> c) {
+        if (search == null) return true;
+        if ('${c['title'] ?? ''}'.toLowerCase().contains(search)) return true;
+        return (messages[c['conversationId']] ?? const []).any(
+          (m) => '${m['text'] ?? ''}'.toLowerCase().contains(search),
+        );
+      }
+
       final sorted =
           conversations.values
               .where(
                 (c) =>
                     (c['isArchived'] == true) == archived &&
-                    (!pinnedOnly || c['pinned'] == true),
+                    (!pinnedOnly || c['pinned'] == true) &&
+                    found(c),
               )
               .toList()
             ..sort(
@@ -575,7 +587,17 @@ final class FakeLibreChatServer implements HttpClientAdapter {
         }, statusCode: 404);
       }
       apply(conversation, arg);
-      return FakeLibreChatResponse.json(conversation);
+      // LibreChat answers with the saved conversation, whose `messages` are
+      // the database ids of every message it holds. Its message routes
+      // leave those ids out, so only their number means anything here.
+      final stored = messages[arg['conversationId']] ?? const [];
+      return FakeLibreChatResponse.json({
+        ...conversation,
+        'messages': [
+          for (var index = 0; index < stored.length; index++)
+            index.toRadixString(16).padLeft(24, '0'),
+        ],
+      });
     }
 
     on(

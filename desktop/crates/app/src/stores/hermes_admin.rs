@@ -25,8 +25,10 @@ use std::time::Duration;
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    Event, HermesCatalog, HermesConnectionRef, HermesConnections, HermesJobNotice, HermesJobRef,
-    HermesJobs, HermesMcpCatalogEntryDto, HermesMcpServers, HermesRef, HermesSessionDto,
+    Event, HermesCatalog, HermesConnectionRef, HermesConnections, HermesGatewayFallbacksSet,
+    HermesGatewayModelChoiceDto, HermesGatewayModelSet, HermesGatewayTaskSet,
+    HermesGatewayTasksReset, HermesJobNotice, HermesJobRef, HermesJobs, HermesMcpCatalogEntryDto,
+    HermesMcpServers, HermesRef, HermesSessionDto, HermesSettingSet, HermesSettingValueDto,
     HermesStatus, HermesToggle, HermesToolsetToggle, NoParams, NoticeLevel, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
@@ -34,6 +36,10 @@ use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::hermes_agent_settings::{AgentSettings, keys};
+use crate::stores::hermes_default_model::{DefaultModel, Ended};
+use crate::stores::hermes_fallbacks::{FallbackEdit, FallbackModels};
+use crate::stores::hermes_tasks::{BackgroundTasks, TaskEdit, TasksEnded};
 use crate::stores::navigation::{Area, AreaItem, NavigationEvent, NavigationStore, Selection};
 use crate::stores::rpc::Rpc;
 
@@ -54,6 +60,24 @@ pub struct Opened {
     active_id: Option<String>,
     /// The daemon's name for it, sent with the request.
     pub connection: Option<String>,
+    /// The gateway settings' epoch then: another profile of the same
+    /// connection moves it, and a gateway setting change asked before is
+    /// refused ([`HermesAdminStore::change_agent_setting`]).
+    agent_epoch: u64,
+}
+
+impl Opened {
+    /// The gateway settings' epoch it was taken under.
+    pub fn agent_epoch(&self) -> u64 {
+        self.agent_epoch
+    }
+
+    /// As taken now, but for a control drawn under `epoch`: a change from
+    /// it is refused once another profile is in use.
+    pub fn drawn_at(mut self, epoch: u64) -> Self {
+        self.agent_epoch = epoch;
+        self
+    }
 }
 
 /// Something read from the daemon: not yet, read, or refused.
@@ -113,6 +137,23 @@ pub struct HermesAdminStore {
     pub toolsets_busy: HashSet<String>,
     /// Reload Skills is in flight.
     pub skills_reloading: bool,
+    /// The gateway's own settings (Chat, Safety, Archiving), as
+    /// Settings › Hermes Agent shows them: read when shown.
+    pub agent: AgentSettings,
+    /// The gateway's default model (Settings › Hermes Agent › Model), read
+    /// and started again with [`Self::agent`].
+    pub model: DefaultModel,
+    /// The models the gateway tries when its default fails, read and
+    /// started again with [`Self::model`].
+    pub fallbacks: FallbackModels,
+    /// The models the gateway's background tasks use, read and started
+    /// again with [`Self::model`].
+    pub tasks: BackgroundTasks,
+    /// Moves on whenever [`Self::agent`] starts again (another connection,
+    /// another profile of the same one, a reset): an answer asked before is
+    /// dropped. Its own count, so another profile doesn't drop the answers
+    /// of the connection's other actions.
+    agent_epoch: u64,
     /// The Scheduled Agents pane is shown: the list is polled.
     watching_jobs: bool,
     poll: Option<Task<()>>,
@@ -282,6 +323,7 @@ impl HermesAdminStore {
         self.install_poll = None;
         self.toolsets_busy.clear();
         self.skills_reloading = false;
+        self.forget_agent();
         self.changed(cx);
     }
 
@@ -336,7 +378,15 @@ impl HermesAdminStore {
         Opened {
             active_id: self.connections.as_ref().and_then(|l| l.active_id.clone()),
             connection: self.connection(),
+            agent_epoch: self.agent_epoch,
         }
+    }
+
+    /// [`Self::still_in_use`], and the same profile of it: what acts on
+    /// the gateway's profile (an MCP server added or removed) is good only
+    /// for the profile it was asked under.
+    pub fn still_in_use_on_profile(&self, opened: &Opened) -> bool {
+        self.still_in_use(opened) && opened.agent_epoch == self.agent_epoch
     }
 
     /// Whether `opened` (the connection in use when a sheet opened) is
@@ -432,6 +482,9 @@ impl HermesAdminStore {
         if self.watching_jobs {
             self.refresh_jobs(cx);
         }
+        if self.agent.section.is_some() {
+            self.refresh_agent_settings(cx);
+        }
     }
 
     /// A connections-list read or action about to be asked.
@@ -502,6 +555,13 @@ impl HermesAdminStore {
             *owner = Some(now);
         }
         if reached_anew {
+            // Another profile is other settings: what was read, and any
+            // change out, belong to the way before.
+            let agent = self.agent.section.is_some();
+            self.forget_agent();
+            if agent {
+                self.refresh_agent_settings(cx);
+            }
             let (status, catalog, mcp) = (
                 self.status.is_some(),
                 self.catalog.is_some(),
@@ -542,7 +602,12 @@ impl HermesAdminStore {
             self.mcp_busy.clear();
             self.toolsets_busy.clear();
             self.skills_reloading = false;
+            let agent_shown = self.agent.section.is_some();
+            self.forget_agent();
             self.generation += 1;
+            if agent_shown {
+                self.refresh_agent_settings(cx);
+            }
             if mcp_shown {
                 self.refresh_mcp(cx);
             }
@@ -551,6 +616,496 @@ impl HermesAdminStore {
             }
         }
         self.changed(cx);
+    }
+
+    // ── The gateway's own settings ───────────────────────────────────
+
+    fn forget_agent(&mut self) {
+        self.agent = AgentSettings::default();
+        self.model = DefaultModel::default();
+        self.fallbacks = FallbackModels::default();
+        self.tasks = BackgroundTasks::default();
+        self.agent_epoch += 1;
+    }
+
+    /// Moves on whenever the gateway settings start again (another
+    /// connection, another profile, a reset).
+    pub fn agent_epoch(&self) -> u64 {
+        self.agent_epoch
+    }
+
+    /// What was typed for `key` can be sent, or went back: its problem goes.
+    pub fn clear_agent_typed(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.agent.clear_typed(key);
+        self.changed(cx);
+    }
+
+    fn agent_current(&self, asked: (u64, u64)) -> bool {
+        self.is_current(asked.0) && self.agent_epoch == asked.1
+    }
+
+    /// Reads the gateway's settings (Chat, Safety, Archiving). The answer
+    /// is taken only for the connection it was asked of, and only if no
+    /// newer read was taken ([`AgentSettings::answer_read`]).
+    pub fn refresh_agent_settings(&mut self, cx: &mut Context<Self>) {
+        let Some(rpc) = self.rpc() else { return };
+        self.refresh_default_model(&rpc, cx);
+        self.refresh_fallbacks(&rpc, cx);
+        self.refresh_tasks(&rpc, cx);
+        let ticket = self.agent.ask_read();
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewaySettingsGet>(&NoParams);
+        self.changed(cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewaySettings.get: {e}");
+                }
+                if s.agent.answer_read(ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Settings › Hermes Agent's Refresh: the status, and the gateway's
+    /// settings when shown (the one way to let them change again after a
+    /// change the gateway didn't keep, short of `hermes.changed`).
+    pub fn refresh_shown(&mut self, cx: &mut Context<Self>) {
+        self.refresh_status(cx);
+        if self.agent.section.is_some() {
+            self.refresh_agent_settings(cx);
+        }
+    }
+
+    /// A value typed in for `key` that can't be sent: said under it.
+    pub fn refuse_agent_typed(
+        &mut self,
+        key: &str,
+        notice: crate::stores::hermes_agent_settings::Notice,
+        cx: &mut Context<Self>,
+    ) {
+        self.agent.refuse_typed(key, notice);
+        self.changed(cx);
+    }
+
+    /// Changes one gateway setting to `value` where it showed `seen`, for
+    /// the connection `opened` names: nothing when another is in use now,
+    /// or the setting can't be changed. Its control waits while the call is
+    /// out, and only its own ending lets it go ([`AgentSettings::end_save`]).
+    pub fn change_agent_setting(
+        &mut self,
+        opened: &Opened,
+        key: &str,
+        value: HermesSettingValueDto,
+        seen: HermesSettingValueDto,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // Asked under another connection, or another profile of this one.
+        if !self.still_in_use(opened) || opened.agent_epoch != self.agent_epoch {
+            return false;
+        }
+        if !self.can_change_agent_setting(key) {
+            return false;
+        }
+        let Some(rpc) = self.rpc() else { return false };
+        let Some(ticket) = self.agent.begin_save(key, value, seen) else {
+            return false;
+        };
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewaySettingsSet>(&HermesSettingSet {
+            key: ticket.key.clone(),
+            value: ticket.value.clone(),
+            seen: ticket.seen.clone(),
+            connection: opened.connection.clone(),
+        });
+        self.changed(cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewaySettings.set: {e}");
+                }
+                if s.agent.end_save(&ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+        true
+    }
+
+    /// Reads the default model and the models the gateway offers, with the
+    /// settings ([`Self::refresh_agent_settings`]); taken by the same rules
+    /// ([`DefaultModel::answer_read`]).
+    fn refresh_default_model(&mut self, rpc: &Rpc, cx: &mut Context<Self>) {
+        let ticket = self.model.ask_read();
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewayModelGet>(&NoParams);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewayModel.get: {e}");
+                }
+                if s.model.answer_read(ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Whether the default model can be changed now: its row free, the
+    /// Model section neither read-only after a change the gateway didn't
+    /// keep nor with another change out ([`Self::model_section_held`]).
+    /// Asked where a pick or a Yes would be sent.
+    pub fn can_change_model(&self) -> bool {
+        self.model.can_change() && !self.model_section_held()
+    }
+
+    /// Whether the Model section takes no change now: read-only after a
+    /// change the gateway didn't keep, or a change of it out (the default
+    /// model, the fallback list, a background task, or one of its
+    /// settings). The one test every control and send of the section asks,
+    /// so no two changes of it are ever out at once.
+    pub fn model_section_held(&self) -> bool {
+        self.model_section_read_only() || self.model_section_busy()
+    }
+
+    /// Whether a change the gateway didn't keep left the Model section
+    /// read-only until it is read again: the default model and the
+    /// fallback models and the background tasks each mark it from their own
+    /// answer, and the mark of any (or of the gateway settings) holds them
+    /// all, and the section's gateway settings
+    /// ([`Self::can_change_agent_setting`]).
+    pub fn model_section_read_only(&self) -> bool {
+        self.model.read_only()
+            || self.fallbacks.read_only()
+            || self.tasks.read_only()
+            || self.agent.read_only()
+    }
+
+    /// Whether a change of the Model section is out: the default model,
+    /// the fallback list, the background tasks, or one of its settings.
+    pub fn model_section_busy(&self) -> bool {
+        self.model.busy()
+            || self.fallbacks.busy()
+            || self.tasks.busy()
+            || keys::MODEL_SECTION.iter().any(|k| self.agent.busy(k))
+    }
+
+    /// Whether `edit` of the background tasks would send a request now:
+    /// the test for its control's enabled state, and the one its send makes
+    /// ([`BackgroundTasks::can`]).
+    pub fn can_edit_tasks(&self, edit: &TaskEdit) -> bool {
+        self.tasks.can(
+            edit,
+            self.model_section_read_only(),
+            self.model_section_busy(),
+        )
+    }
+
+    /// Reads the background tasks, with the default model; taken by the
+    /// same rules ([`BackgroundTasks::answer_read`]).
+    fn refresh_tasks(&mut self, rpc: &Rpc, cx: &mut Context<Self>) {
+        let ticket = self.tasks.ask_read();
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewayTasksGet>(&NoParams);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewayTasks.get: {e}");
+                }
+                if s.tasks.answer_read(ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Changes the background tasks by `edit` (`confirmed`: after the
+    /// gateway asked, and Yes was said), for the connection and profile
+    /// `opened` names: nothing when another is in use now, or the edit
+    /// would send nothing ([`Self::can_edit_tasks`]). The task ends with
+    /// the question to put when the gateway holds a model for a
+    /// confirmation first; nothing was written then.
+    pub fn change_tasks(
+        &mut self,
+        opened: &Opened,
+        edit: &TaskEdit,
+        confirmed: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Option<TasksEnded>>> {
+        if !self.still_in_use(opened) || opened.agent_epoch != self.agent_epoch {
+            return None;
+        }
+        let rpc = self.rpc()?;
+        let Some(ticket) = self.tasks.begin_change(
+            edit,
+            confirmed,
+            self.model_section_read_only(),
+            self.model_section_busy(),
+        ) else {
+            // It may have said why (what was asked about moved since).
+            self.changed(cx);
+            return None;
+        };
+        let asked = (self.generation, self.agent_epoch);
+        type Change = std::pin::Pin<
+            Box<
+                dyn std::future::Future<
+                        Output = Result<
+                            conduit_protocol::HermesGatewayTasksChange,
+                            conduit_daemon::RpcError,
+                        >,
+                    >,
+            >,
+        >;
+        let call: Change = match &ticket.edit {
+            TaskEdit::Route { task, seen, target } => Box::pin(
+                rpc.call::<methods::HermesGatewayTasksSet>(&HermesGatewayTaskSet {
+                    task: task.clone(),
+                    target: target.clone(),
+                    seen: seen.clone(),
+                    confirmed: ticket.confirmed,
+                    connection: opened.connection.clone(),
+                }),
+            ),
+            TaskEdit::UseMainForAll { seen } => Box::pin(
+                rpc.call::<methods::HermesGatewayTasksUseMainForAll>(&HermesGatewayTasksReset {
+                    seen: seen.clone(),
+                    connection: opened.connection.clone(),
+                }),
+            ),
+        };
+        self.changed(cx);
+        Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                this.update(cx, |s, cx| {
+                    if !s.agent_current(asked) {
+                        return None;
+                    }
+                    if let Err(e) = &result {
+                        log::info!("hermes.gatewayTasks change: {e}");
+                    }
+                    let ended = s.tasks.end_change(&ticket, result);
+                    if ended == TasksEnded::Dropped {
+                        return None;
+                    }
+                    // Made: of the tasks Hermes named as still on another
+                    // provider, those the read after it shows on the main
+                    // model, or on the default's provider, no longer are.
+                    // Otherwise nothing is known to have changed, and the
+                    // note stays.
+                    if ended == TasksEnded::Taken && s.tasks.notice().is_none() {
+                        let default = s.model.current().map(|c| c.provider.to_lowercase());
+                        let tasks = s.tasks.tasks().to_vec();
+                        s.model.keep_stale_tasks(|named| {
+                            match tasks.iter().find(|t| t.task == named) {
+                                // Not among the tasks read: nothing is known
+                                // of it, so it stays.
+                                None => true,
+                                Some(t) => t
+                                    .route
+                                    .choice
+                                    .as_ref()
+                                    .is_some_and(|c| Some(c.provider.to_lowercase()) != default),
+                            }
+                        });
+                    }
+                    s.changed(cx);
+                    matches!(ended, TasksEnded::Confirm { .. }).then_some(ended)
+                })
+                .ok()
+                .flatten()
+            }),
+        )
+    }
+
+    /// Whether gateway setting `key` can be changed now: by its own rule
+    /// ([`AgentSettings::can_change`]), and a setting of the Model section
+    /// also only while that section isn't read-only. The test for its
+    /// control's enabled state, and the one its send makes.
+    pub fn can_change_agent_setting(&self, key: &str) -> bool {
+        self.agent.can_change(key)
+            && !(keys::MODEL_SECTION.contains(&key) && self.model_section_held())
+    }
+
+    /// Whether `edit` of the fallback list would send a request now: the
+    /// test for its control's enabled state, and the one its send makes
+    /// ([`FallbackModels::rows_for`]).
+    pub fn can_edit_fallbacks(&self, edit: &FallbackEdit) -> bool {
+        self.fallbacks
+            .rows_for(
+                edit,
+                self.model.current(),
+                self.model_section_held(),
+                self.model.busy(),
+            )
+            .is_some()
+    }
+
+    /// Reads the fallback models, with the default model; taken by the
+    /// same rules ([`FallbackModels::answer_read`]).
+    fn refresh_fallbacks(&mut self, rpc: &Rpc, cx: &mut Context<Self>) {
+        let ticket = self.fallbacks.ask_read();
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewayFallbacksGet>(&NoParams);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewayFallbacks.get: {e}");
+                }
+                if s.fallbacks.answer_read(ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Changes the fallback list by `edit`, for the connection and profile
+    /// `opened` names: nothing when another is in use now, or the edit
+    /// would send nothing ([`Self::can_edit_fallbacks`]). The whole list is
+    /// sent; the list shows the result while the call is out. Whether it
+    /// was sent.
+    pub fn change_fallbacks(
+        &mut self,
+        opened: &Opened,
+        edit: &FallbackEdit,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.still_in_use(opened) || opened.agent_epoch != self.agent_epoch {
+            return false;
+        }
+        let Some(rpc) = self.rpc() else { return false };
+        let locked = self.model_section_held();
+        let default = self.model.current().cloned();
+        let Some(ticket) =
+            self.fallbacks
+                .begin_change(edit, default.as_ref(), locked, self.model.busy())
+        else {
+            return false;
+        };
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewayFallbacksSet>(&HermesGatewayFallbacksSet {
+            seen: ticket.seen.clone(),
+            rows: ticket.rows.clone(),
+            connection: opened.connection.clone(),
+        });
+        self.changed(cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if !s.agent_current(asked) {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::info!("hermes.gatewayFallbacks.set: {e}");
+                }
+                if s.fallbacks.end_change(&ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+        true
+    }
+
+    /// Reads the context length the gateway detects for a default a change
+    /// just made, when it left one to read ([`DefaultModel::ask_detected`]).
+    fn read_detected(&mut self, cx: &mut Context<Self>) {
+        let Some(rpc) = self.rpc() else { return };
+        let Some(ticket) = self.model.ask_detected() else {
+            return;
+        };
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewayModelGet>(&NoParams);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.agent_current(asked) && s.model.answer_detected(ticket, result) {
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Makes `choice` the gateway's default model where the row showed
+    /// `seen` (`confirmed`: after the gateway asked, and Yes was said), for
+    /// the connection and profile `opened` names: nothing when another is
+    /// in use now, or no change can be made. The row waits while the call
+    /// is out. The task ends with the question to put when the gateway
+    /// holds the pick for a confirmation first; nothing was written then.
+    pub fn change_default_model(
+        &mut self,
+        opened: &Opened,
+        choice: HermesGatewayModelChoiceDto,
+        seen: Option<HermesGatewayModelChoiceDto>,
+        confirmed: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Option<Ended>>> {
+        if !self.still_in_use(opened)
+            || opened.agent_epoch != self.agent_epoch
+            || !self.can_change_model()
+        {
+            return None;
+        }
+        let rpc = self.rpc()?;
+        let ticket = self.model.begin_change(choice, seen, confirmed)?;
+        let asked = (self.generation, self.agent_epoch);
+        let call = rpc.call::<methods::HermesGatewayModelSet>(&HermesGatewayModelSet {
+            choice: ticket.choice.clone(),
+            seen: ticket.seen.clone(),
+            confirmed: ticket.confirmed,
+            connection: opened.connection.clone(),
+        });
+        self.changed(cx);
+        Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                this.update(cx, |s, cx| {
+                    if !s.agent_current(asked) {
+                        return None;
+                    }
+                    if let Err(e) = &result {
+                        log::info!("hermes.gatewayModel.set: {e}");
+                    }
+                    let ended = s.model.end_change(&ticket, result);
+                    if ended == Ended::Dropped {
+                        return None;
+                    }
+                    s.read_detected(cx);
+                    s.changed(cx);
+                    matches!(ended, Ended::Confirm { .. }).then_some(ended)
+                })
+                .ok()
+                .flatten()
+            }),
+        )
     }
 
     // ── Status, catalog ──────────────────────────────────────────────
@@ -1874,8 +2429,8 @@ mod tests {
         let held = daemon.hold::<methods::HermesMcpSetEnabled>();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
-            let scratch =
-                std::env::temp_dir().join(format!("conduit-hadmin-{}", std::process::id()));
+            let temp = crate::temp_dir_for_test();
+            let scratch = temp.path().to_path_buf();
             Stores::for_test(daemon.rpc(), &scratch, cx)
         });
         stores

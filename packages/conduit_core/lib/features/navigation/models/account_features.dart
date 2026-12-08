@@ -22,8 +22,11 @@ final class AccountFeatures {
     this.webhooks = false,
     this.memories = false,
     this.codeInterpreter = false,
+    this.codeExecution = false,
     this.imageGeneration = false,
     this.webSearch = false,
+    this.adminPanel = false,
+    this.adminGroups = false,
     this.workspaceSections = const <WorkspaceSection>[],
   });
 
@@ -63,11 +66,23 @@ final class AccountFeatures {
   /// The server runs the code interpreter for this account (any model).
   final bool codeInterpreter;
 
+  /// The server runs a code block when asked (Run on a Python block).
+  final bool codeExecution;
+
   /// The account may generate images (any model).
   final bool imageGeneration;
 
   /// The server and the account allow web search (any model).
   final bool webSearch;
+
+  /// The account may open the admin panel
+  /// ([openWebUiAdminPanelOfferedProvider]).
+  final bool adminPanel;
+
+  /// The admin panel offers groups
+  /// ([openWebUiAdminGroupsOfferedProvider]): not on a server known to be
+  /// older than 0.12.
+  final bool adminGroups;
 
   /// The workspace sections the account may manage, in the workspace's
   /// order; empty when it may manage none.
@@ -87,8 +102,11 @@ final class AccountFeatures {
       other.webhooks == webhooks &&
       other.memories == memories &&
       other.codeInterpreter == codeInterpreter &&
+      other.codeExecution == codeExecution &&
       other.imageGeneration == imageGeneration &&
       other.webSearch == webSearch &&
+      other.adminPanel == adminPanel &&
+      other.adminGroups == adminGroups &&
       _sameSections(other.workspaceSections, workspaceSections);
 
   @override
@@ -101,8 +119,11 @@ final class AccountFeatures {
     webhooks,
     memories,
     codeInterpreter,
+    codeExecution,
     imageGeneration,
     webSearch,
+    adminPanel,
+    adminGroups,
     Object.hashAll(workspaceSections),
   );
 
@@ -123,7 +144,9 @@ final class AccountFeatures {
       'folders: $folders, calendar: $calendar, automations: $automations, '
       'scheduledTasks: $scheduledTasks, '
       'webhooks: $webhooks, memories: $memories, '
-      'codeInterpreter: $codeInterpreter, imageGeneration: $imageGeneration, '
-      'webSearch: $webSearch, '
+      'codeInterpreter: $codeInterpreter, codeExecution: $codeExecution, '
+      'imageGeneration: $imageGeneration, '
+      'webSearch: $webSearch, adminPanel: $adminPanel, '
+      'adminGroups: $adminGroups, '
       'workspace: ${workspaceSections.map((s) => s.name).join(',')})';
 }

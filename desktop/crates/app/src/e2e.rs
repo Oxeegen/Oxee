@@ -18,7 +18,8 @@
 //!   cookies go through `auth.completeExternal`.
 //! * `direct`: a fresh profile, Direct, the fake model as an
 //!   OpenAI-compatible provider (`FAKE_OPENAI_URL`), Test, Save, and the
-//!   direct-only main frame.
+//!   direct-only main frame; then a slow Direct reply that runs to its end
+//!   across a first sign-in to the local Open WebUI (`OWUI_*`).
 //! * `direct-advanced`: Settings › Direct Connections end to end: headers,
 //!   manual models, the Responses API, the history location, a connection
 //!   kept in Open WebUI, Ollama's models, an MCP server signed in with OAuth
@@ -62,6 +63,8 @@
 //! * `settings`: Settings' phone pages (Profile, Personalization, Chat,
 //!   Connection, Audio, Data Controls behind Advanced, Accounts' Sign Out,
 //!   About) and the after-update release notes ([`settings`]).
+//! * `continue-shared`: Continue Response on an answer, and a shared chat's
+//!   link opened read-only and cloned ([`continue_shared`]).
 //! * `actions`: message and chat actions: Info, Regenerate With, versions
 //!   and branches kept on the server, Branch in New Chat, Delete, Compare
 //!   Models with Continue from Here and Merge Responses, Export, Share
@@ -110,6 +113,7 @@ mod channels;
 mod chat;
 mod chat_settings;
 mod composer;
+mod continue_shared;
 mod dictation;
 mod direct;
 mod hermes_admin;
@@ -216,7 +220,7 @@ pub(crate) fn is_local_url(url: &str) -> bool {
 const NO_SERVER: &str = "the local Open WebUI's env file is there (tool/local_owui/owui.sh up)";
 
 /// Why a pass skips connections kept in the Open WebUI account when the
-/// server says they moved (0.13.4, which `tool/local_owui` runs).
+/// server says they moved (0.13.4 and later; `tool/local_owui` runs 0.13.5).
 const MOVED_TO_TETHER: &str = "Open WebUI 0.13.4 moved Personal Connections and direct connections into Tether; back with the Tether device follow-up";
 
 /// Whether a pass may skip Personal Connections: the list loaded and says
@@ -232,12 +236,7 @@ fn direct_moved_to_tether(list: &conduit_protocol::DirectConnectionList) -> bool
 
 impl E2eInputs {
     pub fn from_args(args: &[String]) -> Option<Self> {
-        let arg = |k: &str| {
-            args.iter()
-                .position(|a| a == k)
-                .and_then(|i| args.get(i + 1))
-                .cloned()
-        };
+        let arg = |k: &str| crate::scripted::value(args, k);
         let scenario = arg("--e2e")?;
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let named = arg("--e2e-env");
@@ -914,6 +913,7 @@ pub async fn run(inputs: E2eInputs, dir: PathBuf, cx: &mut AsyncApp) -> bool {
         "settings" => settings::run(&inputs, &dir, cx).await,
         "servers" => servers::run(&inputs, &dir, cx).await,
         "actions" => actions::run(&inputs, &dir, cx).await,
+        "continue-shared" => continue_shared::run(&inputs, &dir, cx).await,
         "read-aloud" => read_aloud::run(&inputs, &dir, cx).await,
         "rendering" => rendering::run(&inputs, &dir, cx).await,
         "rendering-media" => rendering_media::run(&inputs, &dir, cx).await,
@@ -1314,6 +1314,7 @@ async fn direct(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 800).await;
     shoot_main(dir, "main-direct-only", cx).await;
     settings_tab(Tab::Direct, dir, "settings-direct-saved", cx).await;
+    pass &= direct::reply_across_sign_in(inputs, dir, cx).await;
     pass
 }
 
@@ -2449,8 +2450,8 @@ mod tests {
             "GPT_LIVE_URL",
             "SOME_NEW_SERVER_URL",
         ] {
-            let file = std::env::temp_dir()
-                .join(format!("conduit-e2e-env-{key}-{}.env", std::process::id()));
+            let temp = crate::temp_dir_for_test();
+            let file = temp.path().join("e2e.env");
             std::fs::write(&file, format!("{key}=https://chat.example.org\nX=1\n")).unwrap();
             let args: Vec<String> = ["app", "--e2e", "smoke", "--e2e-env"]
                 .into_iter()

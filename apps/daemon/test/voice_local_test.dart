@@ -1,18 +1,12 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:conduit_protocol/conduit_protocol.dart';
-import 'package:conduitd/src/bootstrap.dart';
-import 'package:conduitd/src/core_runtime.dart';
-import 'package:conduitd/src/daemon_paths.dart';
-import 'package:conduitd/src/event_bus.dart';
+import 'package:conduit_services/conduit_services.dart';
 import 'package:conduitd/src/local_whisper.dart';
-import 'package:conduitd/src/log.dart';
-import 'package:conduitd/src/voice_service.dart';
 import 'package:test/test.dart';
 
-import 'support/null_sink.dart';
+import 'support/runtime.dart';
 
 /// Transcribing on this computer, through the daemon's voice service
 /// with no server at all. The whisper parts run when a built library and a
@@ -27,15 +21,7 @@ void main() {
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('voice-local-test');
-    runtime = await CoreRuntime.start(
-      config: BootstrapConfig(
-        sessionToken: 'a' * 43,
-        masterKey: base64.encode(List<int>.generate(32, (i) => i)),
-        userDataDir: temporary.path,
-      ),
-      directories: DaemonDirectories.create(temporary.path),
-      log: DaemonLog(level: 'error', sink: NullSink()),
-    );
+    runtime = await startTestRuntime(temporary);
   });
 
   tearDownAll(() async {
@@ -46,8 +32,10 @@ void main() {
   VoiceService service({String? withLibrary}) => VoiceService(
     runtime.container,
     events: EventBus(),
-    whisperDirectory: Directory('${temporary.path}/whisper'),
-    whisperLibrary: withLibrary,
+    local: WhisperTranscriber(
+      Directory('${temporary.path}/whisper'),
+      library: withLibrary,
+    ),
   );
 
   test('the engine and model are settings of their own', () async {
@@ -65,6 +53,24 @@ void main() {
     );
     // Back to the default for the next test.
     await voice.save(const VoiceSettingsEdit(sttEngine: 'server'));
+  });
+
+  test('a host with no local engine offers none', () async {
+    final voice = VoiceService(runtime.container, events: EventBus());
+    expect((await voice.settings()).localStt, isFalse);
+    expect(voice.localAvailable, isFalse);
+    expect(voice.models().models, isEmpty);
+    expect(() => voice.downloadModel('tiny.en'), throwsA(isA<RpcError>()));
+    await expectLater(
+      voice.transcribeHere(Uint8List(4), 'audio/wav'),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.unsupported,
+        ),
+      ),
+    );
   });
 
   test('lists the models, none downloaded', () {

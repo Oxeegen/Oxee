@@ -1059,6 +1059,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "이 폴더에서는 {machine}만 사용할 수 있습니다",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "연결",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1223,7 +1233,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "공유...",
+  "shareSystemSheet": "공유…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -2940,6 +2950,8 @@
   "hermesConversationsTitle": "대화",
   "hermesBotsTitle": "봇",
   "hermesConversationsLoadError": "Oxee Hermes 대화를 불러올 수 없습니다.\n설정 → Oxee Hermes에서 연결 상태를 확인하세요.",
+  "hermesSearchTitlesOnlyNoServerSearch": "이 Oxee Hermes 연결은 채팅 내용을 검색할 수 없어 채팅 제목만 검색합니다.",
+  "hermesSearchTitlesOnlyUnreachable": "지금은 Oxee Hermes 검색에 연결할 수 없어 이미 불러온 채팅의 제목만 검색합니다.",
   "hermesSchedulesLoading": "일정 불러오는 중…",
   "hermesSchedulesUnavailable": "일정을 사용할 수 없음",
   "hermesNoSchedulesYet": "아직 일정 없음",
@@ -3132,6 +3144,8 @@
   "hermesAuthNative": "네이티브",
   "hermesAuthDashboard": "대시보드",
   "hermesNativeSignIn": "Oxee Hermes로 로그인",
+  "hermesSwitchToNativeSignIn": "Oxee Hermes로 로그인으로 전환",
+  "hermesNativeSignInOffer": "이 서버는 Oxee Hermes로 로그인도 지원합니다. 대시보드 페이지를 거치지 않고 직접 연결합니다. 한 번 더 로그인해야 하며, 이 연결의 채팅과 설정은 그대로 유지됩니다.",
   "hermesDashboardSignIn": "대시보드 로그인 열기",
   "hermesGatewayAccessHeaders": "게이트웨이 액세스 헤더",
   "hermesGatewayAccessHeadersHelp": "보호된 Oxee Hermes 대시보드를 위한 선택적 헤더입니다.",
@@ -3271,8 +3285,10 @@
   "markdownShowLess": "접기",
   "voiceBargeIn": "끼어들기",
   "voiceBargeInDescription": "어시스턴트가 말하는 중에도 계속 듣고 있어 말을 끊을 수 있습니다.",
+  "voiceBargeInDeviceOnlyDescription": "기기 내 음성 인식이 필요합니다.",
   "voiceCallSpeakerOn": "스피커 켜기",
   "voiceCallSpeakerOff": "스피커 끄기",
+  "voiceCallStopSpeaking": "말하기 중지",
   "colorScheme": "색상 구성",
   "channelEmptyHint": "채널을 만들어 그룹 대화를 시작하세요.",
   "passwordChangeDescription": "계정 비밀번호 업데이트",
@@ -4983,5 +4999,188 @@
   "knowledgeBaseEntire": "지식 베이스 전체",
   "@knowledgeBaseEntire": {
     "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
-  }
+  },
+  "chatBackendSignInRequired": "{backend}에 로그인한 후 다시 시도하세요.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Oxee Hermes가 설정되지 않았습니다. 설정 → Oxee Hermes에서 연결한 후 다시 시도하세요.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "이 모델은 더 이상 사용할 수 없습니다. 다른 모델을 선택한 후 다시 시도하세요.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Oxee Hermes가 꺼져 있습니다. 설정 → Oxee Hermes에서 켠 후 다시 시도하세요.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "도구 승인 필요: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "{name} 거부됨",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "{name} 결과 보기",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "{name} 준비 중…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "{name} 실행 중…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "{name} 완료되지 않음",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "{name} 실패함",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "{name} 실행 중…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "{name} 사용함",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "세부 정보",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "입력",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "모두 보기 ({count}자)",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "응답이 완료되면 미리보기를 사용할 수 있습니다.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "임베드된 출력",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "임베드된 출력의 미리보기는 필요할 때 불러옵니다.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "임베드 미리보기",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "필요할 때 임베드 미리보기를 불러옵니다.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "임베드된 콘텐츠를 불러올 수 없습니다.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "임베드된 콘텐츠를 불러올 수 없습니다(HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "HTML 미리보기",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "SVG 미리보기",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "SVG 미리보기 불러오기",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Oxee Hermes는 자체 채팅에서만 파일을 받습니다.",
+  "hermesFilesOnlyForHermesModels": "Oxee Hermes용으로 추가한 파일은 Oxee Hermes에만 전송됩니다. Oxee Hermes 모델을 선택하거나 파일을 제거하세요.",
+  "labsTitle": "실험실",
+  "labsArchivedChats": "네이티브 보관된 채팅",
+  "labsFooter": "일부 화면의 네이티브 버전을 사용해 보세요. 변경되거나 없어질 수 있습니다. Oxee Hermes 세션에는 자체 보관됨 목록이 있습니다.",
+  "labsChatList": "네이티브 채팅 목록",
+  "labsChatListFooter": "이 채팅 목록은 새로운 기능입니다. Oxee Hermes 기록에는 아직 '예약된 에이전트', '봇', '룸', '연결 전환'이 없습니다. 끄면 다시 사용할 수 있습니다. Oxee Hermes가 유일한 백엔드인 동안에는 사이드바가 그대로 유지됩니다.",
+  "chatListSectionExpanded": "펼쳐짐",
+  "chatListSectionCollapsed": "접힘",
+  "archivedChatsEmpty": "보관된 채팅이 없습니다",
+  "chatShowEarlier": "이전 메시지 보기",
+  "chatShowEarlierFailed": "이전 메시지를 불러오지 못했습니다. 다시 시도하세요.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "이 서버에서는 메모리가 꺼져 있습니다.",
+  "ttsVoiceRequiresNetwork": "네트워크 필요",
+  "voiceCallPowerSaveBlocked": "절전 모드가 기기 내 음성 인식을 차단하고 있을 수 있습니다. 절전 모드를 끄거나 음성 텍스트 변환을 서버로 전환하세요."
 }

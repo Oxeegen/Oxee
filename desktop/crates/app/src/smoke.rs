@@ -32,6 +32,8 @@ use conduit_protocol::{NoParams, methods::SystemExportDiagnostics};
 
 use crate::AppState;
 use crate::prefs::ThemeMode;
+use crate::smoke_pass::wait_for;
+pub use crate::smoke_pass::{current_route, current_status};
 use crate::stores::connection::Status;
 use crate::stores::session::Route;
 use crate::views::settings::{SETTINGS_SIZE, Tab};
@@ -52,11 +54,8 @@ pub struct SmokeOptions {
 
 impl SmokeOptions {
     pub fn from_args(args: &[String]) -> Self {
-        let has = |f: &str| args.iter().any(|a| a == f);
-        let preview = args
-            .iter()
-            .position(|a| a == "--preview-route")
-            .and_then(|i| args.get(i + 1));
+        let has = |f: &str| crate::scripted::has(args, f);
+        let preview = crate::scripted::value(args, "--preview-route");
         Self {
             expect_failure: has("--expect-failure"),
             reset: has("--smoke-reset"),
@@ -263,36 +262,11 @@ fn status_name(status: &Status, route: Route) -> &'static str {
         (Status::Connected, Route::ConnectionIssue) => "connected-connection-issue",
         (Status::Failed { .. }, _) => "connection-failed",
         (Status::StoreUnreadable, _) => "store-unreadable",
+        (Status::NoSecretStore { .. }, _) => "no-secret-store",
+        (Status::KeychainPrompt { .. }, _) => "keychain-prompt",
         (Status::VersionMismatch { .. }, _) => "version-mismatch",
         _ => "connecting",
     }
-}
-
-async fn wait_for(want: impl Fn(&Status) -> bool, timeout: Duration, cx: &mut AsyncApp) -> Status {
-    let deadline = Instant::now() + timeout;
-    loop {
-        let status = cx.update(current_status);
-        if want(&status) || Instant::now() > deadline {
-            return status;
-        }
-        cx.background_executor()
-            .timer(Duration::from_millis(200))
-            .await;
-    }
-}
-
-/// The window's status, as the main window derives it.
-pub fn current_status(cx: &mut App) -> Status {
-    let state = cx.global::<AppState>();
-    let session = state.stores.session.read(cx);
-    let routed = session.route(cx) != Route::Unknown;
-    let error = session.error.as_ref().map(|e| e.to_string());
-    state.connection.read(cx).status(routed, error.as_deref())
-}
-
-pub fn current_route(cx: &mut App) -> Route {
-    let session = cx.global::<AppState>().stores.session.clone();
-    session.read(cx).route(cx)
 }
 
 fn report(cx: &mut App) -> Route {

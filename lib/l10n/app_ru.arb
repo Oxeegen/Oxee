@@ -1294,6 +1294,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "В этой папке можно использовать только {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Подключиться",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1458,7 +1468,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Поделиться...",
+  "shareSystemSheet": "Поделиться…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -3181,6 +3191,8 @@
   "hermesConversationsTitle": "Диалоги",
   "hermesBotsTitle": "Боты",
   "hermesConversationsLoadError": "Не удалось загрузить диалоги Oxee Hermes.\nПроверьте подключение в Настройки → Агент Oxee Hermes.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Это подключение Oxee Hermes не умеет искать по содержимому чатов, поэтому поиск идёт только по названиям.",
+  "hermesSearchTitlesOnlyUnreachable": "Поиск Oxee Hermes сейчас недоступен, поэтому поиск идёт только по названиям уже загруженных чатов.",
   "hermesSchedulesLoading": "Загрузка расписаний…",
   "hermesSchedulesUnavailable": "Расписания недоступны",
   "hermesNoSchedulesYet": "Пока нет расписаний",
@@ -3388,6 +3400,8 @@
   "hermesAuthNative": "Нативный",
   "hermesAuthDashboard": "Панель",
   "hermesNativeSignIn": "Войти через Oxee Hermes",
+  "hermesSwitchToNativeSignIn": "Перейти на «Войти через Oxee Hermes»",
+  "hermesNativeSignInOffer": "Этот сервер также поддерживает «Войти через Oxee Hermes»: подключение идёт напрямую, а не через страницу панели. Вам нужно будет войти ещё раз; чаты и настройки этого подключения сохранятся.",
   "hermesDashboardSignIn": "Открыть вход в панель",
   "hermesGatewayAccessHeaders": "Заголовки доступа шлюза",
   "hermesGatewayAccessHeadersHelp": "Необязательные заголовки для защищённой панели Oxee Hermes.",
@@ -3533,8 +3547,10 @@
   "markdownShowLess": "Показать меньше",
   "voiceBargeIn": "Перебивание",
   "voiceBargeInDescription": "Продолжает слушать, пока ассистент говорит, чтобы вы могли его перебить.",
+  "voiceBargeInDeviceOnlyDescription": "Требуется распознавание речи на устройстве.",
   "voiceCallSpeakerOn": "Включить динамик",
   "voiceCallSpeakerOff": "Выключить динамик",
+  "voiceCallStopSpeaking": "Остановить речь",
   "colorScheme": "Цветовая схема",
   "channelEmptyHint": "Создайте канал, чтобы начать групповой разговор.",
   "passwordChangeDescription": "Обновить пароль учётной записи",
@@ -5248,5 +5264,188 @@
   "knowledgeBaseEntire": "Вся база знаний",
   "@knowledgeBaseEntire": {
     "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
-  }
+  },
+  "chatBackendSignInRequired": "Войдите в {backend} и повторите попытку.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Агент Oxee Hermes не настроен. Подключите его в разделе Настройки → Агент Oxee Hermes и повторите попытку.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "Эта модель больше недоступна. Выберите другую модель и повторите попытку.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Агент Oxee Hermes выключен. Включите его в разделе Настройки → Агент Oxee Hermes и повторите попытку.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Инструмент требует подтверждения: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "Отклонено: {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Показать результат: {name}",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "Подготовка: {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "Выполняется {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "Не завершено: {name}",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "Ошибка: {name}",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "Выполняется {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "Использовано: {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Подробности",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Ввод",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Показать всё ({count, plural, one{{count} символ} few{{count} символа} many{{count} символов} other{{count} символа}})",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "Предпросмотр будет доступен после завершения ответа.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Встроенный вывод",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "Предпросмотр встроенного вывода загружается по запросу.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "Встроенный предпросмотр",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "Загрузите встроенный предпросмотр, когда он понадобится.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "Не удалось загрузить встроенное содержимое.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "Не удалось загрузить встроенное содержимое (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "Предпросмотр HTML",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "Предпросмотр SVG",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "Загрузить предпросмотр SVG",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Oxee Hermes принимает файлы только в своих собственных чатах.",
+  "hermesFilesOnlyForHermesModels": "Файлы, добавленные для Oxee Hermes, отправляются только в Oxee Hermes. Выберите модель Oxee Hermes или удалите их.",
+  "labsTitle": "Лаборатория",
+  "labsArchivedChats": "Нативные архивные чаты",
+  "labsFooter": "Попробуйте нативные версии некоторых экранов. Они могут измениться или исчезнуть. У сеансов Oxee Hermes свой список «Архивировано».",
+  "labsChatList": "Нативный список чатов",
+  "labsChatListFooter": "Этот список чатов новый. В его истории Oxee Hermes пока нет «Запланированные агенты», «Боты», «Комнаты» и «Сменить подключение»; выключите его, чтобы вернуть их. Пока Oxee Hermes — ваш единственный бэкенд, боковая панель остаётся прежней.",
+  "chatListSectionExpanded": "Развёрнуто",
+  "chatListSectionCollapsed": "Свёрнуто",
+  "archivedChatsEmpty": "Нет архивных чатов",
+  "chatShowEarlier": "Показать ранние",
+  "chatShowEarlierFailed": "Не удалось загрузить предыдущие сообщения. Повторите попытку.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "На этом сервере память отключена.",
+  "ttsVoiceRequiresNetwork": "Требуется сеть",
+  "voiceCallPowerSaveBlocked": "Режим энергосбережения может блокировать распознавание речи на устройстве. Отключите энергосбережение или переключите распознавание речи на Сервер."
 }

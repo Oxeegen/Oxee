@@ -663,7 +663,7 @@ impl FilesView {
         let k = &e.keystroke;
         let m = k.modifiers;
         let selected = self.selected.clone();
-        match (k.key.as_str(), m.platform) {
+        match (k.key.as_str(), crate::keymap::held(&m).primary) {
             ("down", false) => self.move_selection(1, cx),
             ("up", false) => self.move_selection(-1, cx),
             ("down", true) | ("o", true) => {
@@ -750,10 +750,7 @@ pub fn download(stores: Stores, handle: String, path: String, cx: &mut App) {
         let target = match preset {
             Some(dir) => dir.join(&name),
             None => {
-                let downloads = std::env::var_os("HOME")
-                    .map(|h| PathBuf::from(h).join("Downloads"))
-                    .filter(|d| d.is_dir())
-                    .unwrap_or_else(std::env::temp_dir);
+                let downloads = conduit_daemon::paths::downloads();
                 let asked = cx.update(|cx| cx.prompt_for_new_path(&downloads, Some(&name)));
                 let Ok(Ok(Some(target))) = asked.await else {
                     return;
@@ -808,7 +805,7 @@ impl Render for FilesView {
                     .items_center()
                     .rounded(px(5.))
                     .flex_none()
-                    .font_family(conduit_components::theme::MONO_FONT)
+                    .font_family(conduit_components::theme::mono_font())
                     .text_size(px(m.small))
                     .text_color(if current { r.text } else { r.text_subtle })
                     .when(current, |d| d.font_weight(FontWeight::SEMIBOLD))

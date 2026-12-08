@@ -121,6 +121,17 @@ flutter analyze
 python brand/tools/flutter_test.py
 ```
 
+`rebrand.py` rewrites ARB values, and upstream generates code from the ARBs
+that its CI compares with them (`ios/ConduitStrings`, via
+`tool/generate_ios_strings.dart`). After rebranding, regenerate it:
+`dart run tool/generate_ios_strings.dart`, or, without Dart, take the
+`generated` patch that `.github/workflows/oxee-generated.yml` uploads on
+every push to an `upgrade/*` branch (`git apply generated.patch`).
+
+Check upstream's `main` for fixes made after the tag before shipping, and
+whether its own iOS release job gained checks that `release-oxee.yml` should
+run too (it runs upstream's no-native-screens check).
+
 New upstream entry points to Direct connections, Apple models or another
 backend (a new settings row, a new onboarding path, a new account-sheet tab)
 need a hook of their own: search the merge diff for

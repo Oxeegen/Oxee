@@ -38,6 +38,8 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart'
+    show libreChatCatalog;
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/testing.dart'
     show FakeOpenWebUiServer, FakeSyncApiClient, openWebUiStorageOpenOverrides;
@@ -46,14 +48,20 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
+    show queuedCompletionDisplayOf;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart'
     show LocalReasoningEfforts, localReasoningEffortsProvider;
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_transport_dispatch.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/integrations/personal_tool_execution.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
@@ -660,6 +668,8 @@ class _GatedCompletionApi extends ApiService implements _AssistantIdSource {
     List<ChatCompletionTarget>? messageIds,
     bool viaTether = false,
     String? regenerationMessageId,
+    bool continueAnswer = false,
+    bool queueIfRunning = false,
     ApiAuthSnapshot? authSnapshot,
   }) async {
     completionCalls += 1;
@@ -1001,6 +1011,12 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
   String serverTitle = 'Plan a weekend in Oslo';
   Completer<void>? titleGate;
 
+  /// Holds the answer to the title's save, once the server has taken it
+  /// ([renameApplied]).
+  Completer<void>? renameResponse;
+  final renameApplied = Completer<void>();
+  final tagAsked = Completer<void>();
+
   /// Each request's name, and whether it carried a session snapshot.
   final requests = <String, bool>{};
   final tagged = <(String, String)>[];
@@ -1064,6 +1080,8 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
     requests['rename'] = authSnapshot != null;
     renamed.add((id, title));
     if (title != null) serverTitle = title;
+    if (!renameApplied.isCompleted) renameApplied.complete();
+    await renameResponse?.future;
   }
 
   @override
@@ -1074,6 +1092,7 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
   }) async {
     requests['tag'] = authSnapshot != null;
     tagged.add((chatId, name));
+    if (!tagAsked.isCompleted) tagAsked.complete();
     return [
       {'id': name.toLowerCase(), 'name': name},
     ];
@@ -1132,8 +1151,12 @@ class _AnswersReadHook extends QueryInterceptor {
   }
 }
 
-/// Runs [onRead] once, as the next read of the outbox returns.
-class _OutboxReadTap extends QueryInterceptor {
+/// Runs [onRead] once, as the next read of [table] (the outbox unless
+/// named) returns.
+class _ReadTap extends QueryInterceptor {
+  _ReadTap([this.table = 'outbox_ops']);
+
+  final String table;
   void Function()? onRead;
 
   @override
@@ -1144,7 +1167,7 @@ class _OutboxReadTap extends QueryInterceptor {
   ) async {
     final rows = await executor.runSelect(statement, args);
     final read = onRead;
-    if (read != null && statement.contains('FROM "outbox_ops"')) {
+    if (read != null && statement.contains('FROM "$table"')) {
       onRead = null;
       read();
     }
@@ -1410,6 +1433,7 @@ Future<void> _seedChat(
   String assistantContent = '',
   Map<String, dynamic>? storedParams,
   bool viaTether = false,
+  bool withHistory = false,
 }) async {
   await db
       .into(db.chats)
@@ -1420,6 +1444,15 @@ Future<void> _seedChat(
           createdAt: 1,
           updatedAt: 1,
           bodySynced: const Value(true),
+          blobMeta: withHistory
+              ? Value(
+                  jsonEncode(<String, dynamic>{
+                    'blobHadHistory': true,
+                    'historyHadMessages': true,
+                    'historyHadCurrentId': true,
+                  }),
+                )
+              : const Value.absent(),
           rawExtra: storedParams == null
               ? const Value.absent()
               : Value(jsonEncode(<String, dynamic>{'params': storedParams})),
@@ -1449,6 +1482,17 @@ Future<void> _seedChat(
           }),
         ),
       );
+}
+
+/// Where a late write to the earlier account's database lands, relative to
+/// the next account's first read of its own copy of the chat.
+enum _LateWrite {
+  beforeRead('before the next account reads its copy'),
+  duringRead('while the next account reads its copy'),
+  afterRead('after the next account shows its copy');
+
+  const _LateWrite(this.label);
+  final String label;
 }
 
 /// While [holding], runs each job once [release] completes; [asked]
@@ -1587,16 +1631,19 @@ ProviderContainer _container({
   bool modelSelectable = false,
   String? terminalId,
   bool webSearchAvailable = false,
+  bool imageGenerationAvailable = false,
   PersonalConnectionsAccess personalConnections =
       const PersonalConnectionsAccess.allowed(),
 }) {
   final container = ProviderContainer(
     overrides: [
       ...extraOverrides,
-      appDatabaseProvider.overrideWith((ref) => db),
+      appDatabaseProvider.overrideWithValue(db),
       activeConversationProvider.overrideWith(() => _SeededActive(active)),
       chatMessagesProvider.overrideWith(_TestMessagesNotifier.new),
       apiServiceProvider.overrideWithValue(api),
+      // Signed in to [api]'s server.
+      isAuthenticatedProvider2.overrideWithValue(true),
       if (modelSelectable)
         selectedModelProvider.overrideWith(() => _SelectableModel(model))
       else
@@ -1607,7 +1654,9 @@ ProviderContainer _container({
       webSearchEnabledProvider.overrideWith(_FalseWebSearch.new),
       imageGenerationEnabledProvider.overrideWith(_FalseImageGeneration.new),
       webSearchAvailableProvider.overrideWithValue(webSearchAvailable),
-      imageGenerationAvailableProvider.overrideWithValue(false),
+      imageGenerationAvailableProvider.overrideWithValue(
+        imageGenerationAvailable,
+      ),
       selectedFilterIdsProvider.overrideWithValue(const <String>[]),
       selectedTerminalIdProvider.overrideWithValue(terminalId),
       syncEngineProvider.overrideWith(() => syncEngine),
@@ -2632,6 +2681,140 @@ void main() {
         .equals(false);
   });
 
+  test('a queued turn kept beside the branch the chat shows sends its own '
+      'question and history, and the chat keeps showing that branch', () async {
+    const chatId = 'branch-chat';
+    // q1 → a1 → q2 → a2 is shown; the queued turn qq → qa follows a1.
+    final rows = <(String, String, String?, String)>[
+      ('q1', 'user', null, 'Sow the basil?'),
+      ('a1', 'assistant', 'q1', 'Thinly.'),
+      ('q2', 'user', 'a1', 'And the mint, on the shown branch?'),
+      ('a2', 'assistant', 'q2', 'In a pot.'),
+      ('qq', 'user', 'a1', 'And the sage, queued here?'),
+      ('qa', 'assistant', 'qq', ''),
+    ];
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: chatId,
+            title: 'Herbs',
+            createdAt: 1,
+            updatedAt: 1,
+            bodySynced: const Value(true),
+            currentMessageId: const Value('a2'),
+            blobMeta: Value(
+              jsonEncode(<String, dynamic>{
+                'blobHadHistory': true,
+                'historyHadMessages': true,
+                'historyHadCurrentId': true,
+              }),
+            ),
+          ),
+        );
+    for (final (index, (id, role, parent, content)) in rows.indexed) {
+      await db
+          .into(db.messages)
+          .insert(
+            MessagesCompanion.insert(
+              id: id,
+              chatId: chatId,
+              parentId: Value(parent),
+              role: role,
+              content: content,
+              model: Value(role == 'assistant' ? 'model-1' : null),
+              createdAt: index + 1,
+              orderIndex: index,
+              payload: jsonEncode(<String, dynamic>{
+                'id': id,
+                'role': role,
+                'parentId': parent,
+                'childrenIds': [
+                  for (final (child, _, childParent, _) in rows)
+                    if (childParent == id) child,
+                ],
+                'content': content,
+                if (role == 'assistant') 'model': 'model-1',
+                'timestamp': index + 1,
+                if (id == 'qa') 'isStreaming': true,
+              }),
+            ),
+          );
+    }
+    final api = _GatedCompletionApi(Completer<void>()..complete());
+    final onScreen = <ChatMessage>[_user('other-user', 'Another chat')];
+    final container = _container(
+      db: db,
+      active: _conversation(
+        'another-chat',
+        onScreen,
+        ChatStorageKind.openWebUi,
+      ),
+      messages: onScreen,
+      api: api,
+      syncEngine: _PersistingSyncEngine(db, api),
+    );
+    addTearDown(container.dispose);
+    final runnerProvider = Provider<RequestCompletionRunner>(
+      (ref) => ChatRequestCompletionRunner(ref),
+    );
+
+    await container
+        .read(runnerProvider)
+        .run(
+          chatId: chatId,
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'qa',
+            model: 'model-1',
+          ).toJson(),
+        );
+
+    check(api.completionCalls).equals(1);
+    check(api.submittedUserMessage?['id']).equals('qq');
+    check(api.submittedUserMessage?['parentId']).equals('a1');
+    check(api.submittedUserMessage?['content'])
+        .equals('And the sage, queued here?');
+    check((await db.chatsDao.getChat(chatId))!.currentMessageId).equals('a2');
+  });
+
+  test('an earlier queued turn in the open chat sends its own question, not '
+      'one sent after it', () async {
+    const chatId = 'chained-chat';
+    const assistantId = 'first-answer';
+    await _seedChat(db, chatId, assistantId: assistantId);
+    final api = _GatedCompletionApi(Completer<void>()..complete());
+    final messages = <ChatMessage>[
+      _user('first-question', 'Sow the basil?'),
+      _streamingAssistant(assistantId, ''),
+      _user('second-question', 'And the mint?'),
+      _streamingAssistant('second-answer', '').copyWith(isStreaming: false),
+    ];
+    final container = _container(
+      db: db,
+      active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+      messages: messages,
+      api: api,
+      syncEngine: _PersistingSyncEngine(db, api),
+    );
+    addTearDown(container.dispose);
+    final runnerProvider = Provider<RequestCompletionRunner>(
+      (ref) => ChatRequestCompletionRunner(ref),
+    );
+
+    await container
+        .read(runnerProvider)
+        .run(
+          chatId: chatId,
+          payload: const RequestCompletionPayload(
+            assistantMessageId: assistantId,
+            model: 'model-1',
+          ).toJson(),
+        );
+
+    check(api.completionCalls).equals(1);
+    check(api.submittedUserMessage?['id']).equals('first-question');
+  });
+
   test('completion runner preserves voice mode for a live request', () async {
     const chatId = 'voice-live-chat';
     const assistantId = 'voice-live-assistant';
@@ -2926,6 +3109,213 @@ void main() {
         check(api.sessionChecks).equals(0);
       });
     }
+
+    test('a turn whose parent the server no longer has (409) reads its '
+        'chat again, and its failure shows no exception text', () async {
+      // Open WebUI answers 409 when the message a turn follows was deleted
+      // meanwhile, from another window or device.
+      await _seedChat(db, chatId, assistantId: assistantId, withHistory: true);
+      final api = _GatedCompletionApi(Completer<void>())
+        ..onSend = () => throw const ChatCompletionHttpException(
+          409,
+          'Parent message no longer exists.',
+        );
+      final syncEngine = _PersistingSyncEngine(db, api, landResponse: false);
+      final messages = <ChatMessage>[
+        _user('stale-user', 'Follow up on a deleted answer'),
+        _streamingAssistant(assistantId, ''),
+      ];
+      final container = _container(
+        db: db,
+        active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+        messages: messages,
+        api: api,
+        syncEngine: syncEngine,
+      );
+      addTearDown(container.dispose);
+
+      Object? refused;
+      try {
+        await runQueuedCompletion(
+          container,
+          chatId: chatId,
+          assistantMessageId: assistantId,
+          model: 'model-1',
+        );
+      } on SyncTerminalException catch (error) {
+        refused = error;
+      }
+
+      check(refused).isNotNull();
+      check(syncEngine.pulls).equals(1);
+      // No words of the server's on the answer, shown or stored: its notice
+      // and Remove say what there is to say.
+      final answer = container.read(chatMessagesProvider).last;
+      check(answer.isStreaming).isFalse();
+      check(answer.error).isNull();
+      check((await storedAnswer()).containsKey('error')).isFalse();
+      // What the outbox keeps of the failure, and the queued answer shows.
+      final parked = OutboxOp(
+        seq: 1,
+        kind: OutboxKind.requestCompletion.name,
+        chatId: chatId,
+        payload: jsonEncode({'assistantMessageId': assistantId}),
+        status: OutboxStatus.failed,
+        attempts: 1,
+        lastError: refused.toString(),
+      );
+      final shown = queuedCompletionDisplayOf(parked, isOnline: true);
+      check(shown).isNotNull()
+        ..has((d) => d.lastError, 'lastError').isNull()
+        // Sent again it would be refused again: only Remove is offered.
+        ..has((d) => d.parentGone, 'parentGone').isTrue();
+    });
+
+    test('a 409 in a chat whose copy has no history leaves the turn shown '
+        'as it is, and reads nothing', () async {
+      // Such a copy (only a top-level messages list) shows none of this
+      // device's rows; Open WebUI refuses every turn there.
+      await _seedChat(db, chatId, assistantId: assistantId);
+      final api = _GatedCompletionApi(Completer<void>())
+        ..onSend = () => throw const ChatCompletionHttpException(
+          409,
+          'Parent message no longer exists.',
+        );
+      final syncEngine = _PersistingSyncEngine(db, api, landResponse: false);
+      final messages = <ChatMessage>[
+        _user('legacy-user', 'Ask in a chat from another client'),
+        _streamingAssistant(assistantId, ''),
+      ];
+      final container = _container(
+        db: db,
+        active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+        messages: messages,
+        api: api,
+        syncEngine: syncEngine,
+      );
+      addTearDown(container.dispose);
+
+      await check(
+        runQueuedCompletion(
+          container,
+          chatId: chatId,
+          assistantMessageId: assistantId,
+          model: 'model-1',
+        ),
+      ).throws<SyncTerminalException>();
+
+      check(syncEngine.pulls).equals(0);
+      check([for (final m in container.read(chatMessagesProvider)) m.id])
+          .deepEquals(['legacy-user', assistantId]);
+      check(container.read(chatMessagesProvider).last)
+        ..has((m) => m.isStreaming, 'isStreaming').isFalse()
+        ..has((m) => m.error, 'error').isNull();
+      check(await db.messagesDao.getMessage(chatId, assistantId)).isNotNull();
+    });
+
+    test('a 409 whose account was switched while its refusal was stored asks '
+        'the new server nothing', () async {
+      await _seedChat(db, chatId, assistantId: assistantId, withHistory: true);
+      final sent = Completer<void>();
+      final api = _GatedCompletionApi(Completer<void>())
+        ..onSend = () {
+          sent.complete();
+          throw const ChatCompletionHttpException(
+            409,
+            'Parent message no longer exists.',
+          );
+        };
+      final syncEngine = _PersistingSyncEngine(db, api, landResponse: false);
+      final messages = <ChatMessage>[
+        _user('stale-user', 'Follow up on a deleted answer'),
+        _streamingAssistant(assistantId, ''),
+      ];
+      final container = _container(
+        db: db,
+        active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+        messages: messages,
+        api: api,
+        syncEngine: syncEngine,
+        extraOverrides: [
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_signInEpochProvider),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      // The chat's lock is held while the refusal waits to be stored; the
+      // account changes before it is let go.
+      final release = Completer<void>();
+      final held = container.read(chatLocksProvider).runExclusive(
+        chatId,
+        () async {
+          await release.future;
+          container.read(_signInEpochProvider.notifier).rotate();
+        },
+      );
+
+      final run = runQueuedCompletion(
+        container,
+        chatId: chatId,
+        assistantMessageId: assistantId,
+        model: 'model-1',
+      );
+      await sent.future;
+      release.complete();
+      await held;
+      await check(run).throws<SyncTerminalException>();
+
+      check(syncEngine.pulls).equals(0);
+    });
+
+    test('a 409 whose account was switched while its chat was looked at asks '
+        'the new server nothing', () async {
+      final reads = _ReadTap('chats');
+      await db.close();
+      db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+      await _seedChat(db, chatId, assistantId: assistantId, withHistory: true);
+      final api = _GatedCompletionApi(Completer<void>());
+      final syncEngine = _PersistingSyncEngine(db, api, landResponse: false);
+      final messages = <ChatMessage>[
+        _user('stale-user', 'Follow up on a deleted answer'),
+        _streamingAssistant(assistantId, ''),
+      ];
+      final container = _container(
+        db: db,
+        active: _conversation(chatId, messages, ChatStorageKind.openWebUi),
+        messages: messages,
+        api: api,
+        syncEngine: syncEngine,
+        extraOverrides: [
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_signInEpochProvider),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      // Refused once the refusal is stored; the account changes as the
+      // chat's stored copy is read.
+      api.onSend = () {
+        reads.onRead = () =>
+            container.read(_signInEpochProvider.notifier).rotate();
+        throw const ChatCompletionHttpException(
+          409,
+          'Parent message no longer exists.',
+        );
+      };
+
+      await check(
+        runQueuedCompletion(
+          container,
+          chatId: chatId,
+          assistantMessageId: assistantId,
+          model: 'model-1',
+        ),
+      ).throws<SyncTerminalException>();
+
+      check(reads.onRead).isNull();
+      check(syncEngine.pulls).equals(0);
+    });
 
     test('ends a chat that is not open in its stored copy', () async {
       await _seedChat(db, chatId, assistantId: assistantId);
@@ -3982,7 +4372,7 @@ void main() {
 
     test('a copy read straight from the server is read only as the account '
         'that asked for it', () async {
-      final reads = _OutboxReadTap();
+      final reads = _ReadTap();
       await db.close();
       db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       await seedTurn();
@@ -5087,12 +5477,13 @@ void main() {
       const assistantId = 'same-server-assistant-id';
       final dbB = AppDatabase(NativeDatabase.memory());
       addTearDown(dbB.close);
-      await _seedChat(db, chatId, assistantId: assistantId);
+      await _seedChat(db, chatId, assistantId: assistantId, withHistory: true);
       await _seedChat(
         dbB,
         chatId,
         assistantId: assistantId,
         assistantContent: 'B database bytes',
+        withHistory: true,
       );
 
       final releasePost = Completer<void>();
@@ -5133,7 +5524,7 @@ void main() {
         _streamingAssistant(assistantId, 'B is still streaming'),
       ];
       container.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
+        appDatabaseProvider.overrideWithValue(dbB),
         activeConversationProvider.overrideWith(
           () => _SeededActive(
             _conversation(chatId, bMessages, ChatStorageKind.openWebUi),
@@ -5141,6 +5532,7 @@ void main() {
         ),
         chatMessagesProvider.overrideWith(_TestMessagesNotifier.new),
         apiServiceProvider.overrideWithValue(apiB),
+        isAuthenticatedProvider2.overrideWithValue(true),
         selectedModelProvider.overrideWithValue(
           const Model(id: 'model-1', name: 'Model 1'),
         ),
@@ -5158,6 +5550,7 @@ void main() {
           const PersonalConnectionsAccess.allowed(),
         ),
       ]);
+      check(container.read(appDatabaseProvider)).identicalTo(dbB);
       final bSnapshot = _snapshot(bMessages);
       container
           .read(activeConversationProvider.notifier)
@@ -5665,7 +6058,7 @@ void main() {
       final apiB = _GatedCompletionApi(Completer<void>()..complete());
       final container = ProviderContainer(
         overrides: [
-          appDatabaseProvider.overrideWith((ref) => db),
+          appDatabaseProvider.overrideWithValue(db),
           apiServiceProvider.overrideWithValue(apiA),
         ],
       );
@@ -5678,9 +6071,10 @@ void main() {
           .mark(fromId: 'local-a', toId: 'server-id');
 
       container.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
+        appDatabaseProvider.overrideWithValue(dbB),
         apiServiceProvider.overrideWithValue(apiB),
       ]);
+      check(container.read(appDatabaseProvider)).identicalTo(dbB);
       container
           .read(activeConversationProvider.notifier)
           .set(_conversation('server-id', const [], ChatStorageKind.openWebUi));
@@ -5793,191 +6187,173 @@ void main() {
     ).isFalse();
   });
 
-  test(
-    'same-id server switch tears down A and rejects a late A database emission',
-    () async {
-      const chatId = 'same-live-chat';
-      const assistantId = 'same-live-assistant';
-      final dbB = AppDatabase(NativeDatabase.memory());
-      addTearDown(dbB.close);
-      await _seedChat(
-        db,
-        chatId,
-        assistantId: assistantId,
-        assistantContent: 'A original',
-      );
-      await _seedChat(
-        dbB,
-        chatId,
-        assistantId: assistantId,
-        assistantContent: 'B exact bytes',
-      );
-      final apiA = _GatedCompletionApi(Completer<void>()..complete());
-      final apiB = _GatedCompletionApi(Completer<void>()..complete());
-      final container = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWith((ref) => db),
-          apiServiceProvider.overrideWithValue(apiA),
-          socketServiceProvider.overrideWithValue(null),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(openWebUiDatabaseAccessProvider.notifier).open();
-      final aMessages = <ChatMessage>[
-        _streamingAssistant(assistantId, 'A original'),
-      ];
-      container
-          .read(activeConversationProvider.notifier)
-          .set(_conversation(chatId, aMessages, ChatStorageKind.openWebUi));
-      container.read(chatMessagesProvider);
-      final notifier = container.read(chatMessagesProvider.notifier);
-      var transportDisposals = 0;
-      notifier.setSocketSubscriptions(assistantId, <void Function()>[
-        () => transportDisposals++,
-      ]);
+  // Account A and account B each hold a chat with the same id in a database
+  // of their own, each with a history, as a pulled chat has. The switch
+  // replaces A's database, API and sign-in with B's while the chat is open.
+  // Every list the open chat shows from then on is B's: a write to A's
+  // database, at any point of B's first read of its own, never appears.
+  group('a same-id server switch', () {
+    const chatId = 'same-live-chat';
+    const assistantId = 'same-live-assistant';
+    // Long enough to be assembled by the worker, so B's first read can be
+    // held while it runs.
+    final bStored =
+        'B stored bytes ${'b' * kLocalConversationWorkerPayloadThreshold}';
 
-      final bMessages = <ChatMessage>[
-        _streamingAssistant(assistantId, 'B exact bytes'),
-      ];
-      container
-          .read(activeConversationProvider.notifier)
-          .set(_conversation(chatId, bMessages, ChatStorageKind.openWebUi));
-      container.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
-        apiServiceProvider.overrideWithValue(apiB),
-        socketServiceProvider.overrideWithValue(null),
-      ]);
-      await Future<void>.delayed(Duration.zero);
+    for (final backend in <String?>[null, kDirectTransport]) {
+      final transport = backend == null
+          ? 'same-id server switch tears down A and rejects a late A '
+                'database emission'
+          : 'direct transport in OpenWebUI storage tears down with its '
+                'account context';
+      for (final point in _LateWrite.values) {
+        test('$transport: written ${point.label}', () async {
+          final dbB = AppDatabase(NativeDatabase.memory());
+          addTearDown(dbB.close);
+          await _seedChat(
+            db,
+            chatId,
+            assistantId: assistantId,
+            assistantContent: 'A original',
+            withHistory: true,
+          );
+          await _seedChat(
+            dbB,
+            chatId,
+            assistantId: assistantId,
+            assistantContent: bStored,
+            withHistory: true,
+          );
+          final worker = _HeldWorker(holding: point == _LateWrite.duringRead);
+          final workers = WorkerManager(worker: worker);
+          final apiA = _GatedCompletionApi(Completer<void>()..complete());
+          final apiB = _GatedCompletionApi(Completer<void>()..complete());
+          final container = ProviderContainer(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              apiServiceProvider.overrideWithValue(apiA),
+              socketServiceProvider.overrideWithValue(null),
+              workerManagerProvider.overrideWithValue(workers),
+            ],
+          );
+          addTearDown(container.dispose);
+          container.read(openWebUiDatabaseAccessProvider.notifier).open();
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                _conversation(
+                  chatId,
+                  [_streamingAssistant(assistantId, 'A original')],
+                  ChatStorageKind.openWebUi,
+                  backend: backend,
+                ),
+              );
+          final shown = <String>{};
+          final bRead = Completer<void>();
+          container.listen(chatMessagesProvider, (_, next) {
+            for (final message in next) {
+              shown.add(message.content);
+            }
+            if (next.any((m) => m.content == bStored) && !bRead.isCompleted) {
+              bRead.complete();
+            }
+          }, fireImmediately: true);
+          var transportDisposals = 0;
+          container.read(chatMessagesProvider.notifier).setSocketSubscriptions(
+            assistantId,
+            <void Function()>[() => transportDisposals++],
+          );
 
-      await db.messagesDao.upsertLocalEcho(
-        MessageRowData(
-          id: assistantId,
-          chatId: chatId,
-          role: 'assistant',
-          content: 'late A database bytes',
-          createdAt: 2,
-          orderIndex: 1,
-          payload: const <String, dynamic>{
-            'id': assistantId,
-            'role': 'assistant',
-            'content': 'late A database bytes',
-            'timestamp': 2,
-            'done': true,
-          },
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                _conversation(
+                  chatId,
+                  [_streamingAssistant(assistantId, 'B exact bytes')],
+                  ChatStorageKind.openWebUi,
+                  backend: backend,
+                ),
+              );
+          container.updateOverrides([
+            appDatabaseProvider.overrideWithValue(dbB),
+            apiServiceProvider.overrideWithValue(apiB),
+            socketServiceProvider.overrideWithValue(null),
+            workerManagerProvider.overrideWithValue(workers),
+          ]);
+          check(container.read(appDatabaseProvider)).identicalTo(dbB);
 
-      check(transportDisposals).equals(1);
-      check(
-        container
-            .read(chatMessagesProvider)
-            .every((message) => message.content != 'late A database bytes'),
-      ).isTrue();
-      check(container.read(activeConversationProvider)!.messages.single.content)
-          .equals('B exact bytes');
-    },
-  );
+          Future<void> lateWriteToA(String content) =>
+              db.messagesDao.upsertLocalEcho(
+                MessageRowData(
+                  id: assistantId,
+                  chatId: chatId,
+                  role: 'assistant',
+                  content: content,
+                  createdAt: 2,
+                  orderIndex: 1,
+                  payload: <String, dynamic>{
+                    'id': assistantId,
+                    'role': 'assistant',
+                    'content': content,
+                    'timestamp': 2,
+                    'done': true,
+                  },
+                ),
+              );
+          switch (point) {
+            case _LateWrite.beforeRead:
+              await lateWriteToA('late A database bytes');
+            case _LateWrite.duringRead:
+              await worker.asked.future;
+              await lateWriteToA('late A database bytes');
+              worker.release.complete();
+            case _LateWrite.afterRead:
+              break;
+          }
+          await bRead.future;
+          check(shown).contains(bStored);
 
-  test(
-    'direct transport in OpenWebUI storage tears down with its account context',
-    () async {
-      const chatId = 'direct-in-openwebui';
-      const assistantId = 'direct-in-openwebui-assistant';
-      final dbB = AppDatabase(NativeDatabase.memory());
-      addTearDown(dbB.close);
-      await _seedChat(
-        db,
-        chatId,
-        assistantId: assistantId,
-        assistantContent: 'A direct bytes',
-      );
-      await _seedChat(
-        dbB,
-        chatId,
-        assistantId: assistantId,
-        assistantContent: 'B exact bytes',
-      );
-      final apiA = _GatedCompletionApi(Completer<void>()..complete());
-      final apiB = _GatedCompletionApi(Completer<void>()..complete());
-      final container = ProviderContainer(
-        overrides: [
-          appDatabaseProvider.overrideWith((ref) => db),
-          apiServiceProvider.overrideWithValue(apiA),
-          socketServiceProvider.overrideWithValue(null),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(openWebUiDatabaseAccessProvider.notifier).open();
-      final aMessages = <ChatMessage>[
-        _streamingAssistant(assistantId, 'A direct bytes'),
-      ];
-      container
-          .read(activeConversationProvider.notifier)
-          .set(
-            _conversation(
-              chatId,
-              aMessages,
-              ChatStorageKind.openWebUi,
-              backend: kDirectTransport,
+          // A write to A's database after B's read, then one to B's: B's is
+          // shown, A's never is.
+          worker.holding = false;
+          await lateWriteToA('later A database bytes');
+          final bWritten = Completer<void>();
+          final sub = container.listen(chatMessagesProvider, (_, next) {
+            if (next.any((m) => m.content == 'B later bytes') &&
+                !bWritten.isCompleted) {
+              bWritten.complete();
+            }
+          });
+          addTearDown(sub.close);
+          await dbB.messagesDao.upsertLocalEcho(
+            MessageRowData(
+              id: assistantId,
+              chatId: chatId,
+              role: 'assistant',
+              content: 'B later bytes',
+              createdAt: 3,
+              orderIndex: 1,
+              payload: const <String, dynamic>{
+                'id': assistantId,
+                'role': 'assistant',
+                'content': 'B later bytes',
+                'timestamp': 3,
+                'done': true,
+              },
             ),
           );
-      container.read(chatMessagesProvider);
-      final notifier = container.read(chatMessagesProvider.notifier);
-      var transportDisposals = 0;
-      notifier.setSocketSubscriptions(assistantId, <void Function()>[
-        () => transportDisposals++,
-      ]);
+          await bWritten.future;
 
-      final bMessages = <ChatMessage>[
-        _streamingAssistant(assistantId, 'B exact bytes'),
-      ];
-      container
-          .read(activeConversationProvider.notifier)
-          .set(
-            _conversation(
-              chatId,
-              bMessages,
-              ChatStorageKind.openWebUi,
-              backend: kDirectTransport,
-            ),
-          );
-      container.updateOverrides([
-        appDatabaseProvider.overrideWith((ref) => dbB),
-        apiServiceProvider.overrideWithValue(apiB),
-        socketServiceProvider.overrideWithValue(null),
-      ]);
-      await Future<void>.delayed(Duration.zero);
-
-      await db.messagesDao.upsertLocalEcho(
-        MessageRowData(
-          id: assistantId,
-          chatId: chatId,
-          role: 'assistant',
-          content: 'late A direct bytes',
-          createdAt: 2,
-          orderIndex: 1,
-          payload: const <String, dynamic>{
-            'id': assistantId,
-            'role': 'assistant',
-            'content': 'late A direct bytes',
-            'timestamp': 2,
-            'done': true,
-          },
-        ),
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-
-      check(transportDisposals).equals(1);
-      check(
-        container
-            .read(chatMessagesProvider)
-            .every((message) => message.content != 'late A direct bytes'),
-      ).isTrue();
-      check(container.read(activeConversationProvider)!.messages.single.content)
-          .equals('B exact bytes');
-    },
-  );
+          check(transportDisposals).equals(1);
+          check(shown)
+            ..not((it) => it.contains('late A database bytes'))
+            ..not((it) => it.contains('later A database bytes'));
+          check(container.read(chatMessagesProvider).map((m) => m.content))
+              .deepEquals(['B later bytes']);
+        });
+      }
+    }
+  });
 
   test(
     'pull fallback never crosses into the API selected after its await',
@@ -6543,6 +6919,49 @@ void main() {
           check(api.serverTitle).equals('My trip');
         });
 
+        test('keeps a title another device gave it while its own was on '
+            'its way back', () async {
+          const elsewhere = 'Oslo, renamed elsewhere';
+          final api = _VoiceMetadataApi()..renameResponse = Completer<void>();
+          final engine = _RemappingSyncEngine(db, api, remapOnDrain: true);
+          final container = _container(
+            db: db,
+            active: null,
+            messages: const [],
+            api: api,
+            syncEngine: engine,
+          );
+          addTearDown(container.dispose);
+
+          await durableSend(
+            container,
+            'Plan a weekend in Oslo',
+            null,
+            contextAttachments: const [],
+            voice: exchange,
+          );
+          await api.renameApplied.future;
+          // Renamed on another device once the server took this title, and
+          // stored here by a pull, in the chat's lock, before the answer to
+          // this title's save came back.
+          api.serverTitle = elsewhere;
+          final locks = container.read(chatLocksProvider);
+          final pulled = locks.runExclusive(
+            'server-chat',
+            () => db.chatsDao.updateServerGeneratedTitle(
+              'server-chat',
+              elsewhere,
+            ),
+          );
+          api.renameResponse!.complete();
+          await pulled;
+          await api.tagAsked.future;
+          await locks.runExclusive('server-chat', () async {});
+
+          check((await db.chatsDao.getChat('server-chat'))!.title)
+              .equals(elsewhere);
+        });
+
         test('follows the auto-title and auto-tag settings', () async {
           final api = _VoiceMetadataApi()
             ..settings = const {
@@ -6708,6 +7127,18 @@ void main() {
               syncEngine: _NoDrainSyncEngine(db, api),
               // Not an Open WebUI model: ordinarily this goes inline.
               model: hermesSyntheticModel(),
+              extraOverrides: [
+                hermesApiServiceProvider.overrideWithValue(
+                  HermesApiService(
+                    config: const HermesConfig(
+                      enabled: true,
+                      baseUrl: 'https://agent.example.test',
+                      apiKey: 'key',
+                    ),
+                    dio: Dio(),
+                  ),
+                ),
+              ],
             );
             addTearDown(container.dispose);
 
@@ -7272,7 +7703,6 @@ void main() {
             currentUserProvider2.overrideWithValue(_accountA),
             openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
           ],
-          isAuthenticatedProvider2.overrideWithValue(true),
           backendConfigProvider.overrideWith(() => _FetchedConfig(api)),
           openWebUiUserSettingsCacheProvider.overrideWithValue(
             OpenWebUiUserSettingsCache(),
@@ -7362,7 +7792,6 @@ void main() {
           extraOverrides: [
             isOnlineProvider.overrideWithValue(true),
             currentUserProvider2.overrideWithValue(_accountA),
-            isAuthenticatedProvider2.overrideWithValue(true),
             openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
             backendConfigProvider.overrideWith(
               () => _FetchedConfig(session.api),
@@ -7984,7 +8413,6 @@ void main() {
           terminalId: 'terminal-1',
           extraOverrides: [
             currentUserProvider2.overrideWithValue(_accountA),
-            isAuthenticatedProvider2.overrideWithValue(true),
             openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
             backendConfigProvider.overrideWith(
               () => _FetchedConfig(session.api),
@@ -8032,7 +8460,6 @@ void main() {
         ),
         extraOverrides: [
           currentUserProvider2.overrideWithValue(_accountA),
-          isAuthenticatedProvider2.overrideWithValue(true),
           openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
           backendConfigProvider.overrideWith(() => _FetchedConfig(session.api)),
           codeInterpreterEnabledProvider.overrideWith(_AlwaysSelected.new),
@@ -8730,8 +9157,10 @@ void main() {
       Map<String, dynamic>? storedBlob,
       User? account,
       bool webSearchAvailable = false,
+      bool imageGenerationAvailable = false,
       bool modelSelectable = false,
       WorkerPort? worker,
+      List<Override> overrides = const [],
     }) async {
       if (storedBlob == null) {
         await _seedChat(db, chatId, storedParams: storedParams);
@@ -8759,6 +9188,7 @@ void main() {
         syncEngine: engine?.call(db, api) ?? _QuietSyncEngine(db, api),
         socket: socket,
         webSearchAvailable: webSearchAvailable,
+        imageGenerationAvailable: imageGenerationAvailable,
         modelSelectable: modelSelectable,
         extraOverrides: [
           modelsProvider.overrideWith(() => _ListedModels(available)),
@@ -8778,6 +9208,7 @@ void main() {
             workerManagerProvider.overrideWithValue(
               WorkerManager(worker: worker),
             ),
+          ...overrides,
         ],
       );
       addTearDown(container.dispose);
@@ -8872,6 +9303,68 @@ void main() {
       check(live.where((m) => m.role == 'assistant').map((m) => m.modelSlot))
           .deepEquals([0, 1]);
       check(api.requests).isEmpty();
+    });
+
+    test('admits any number of models: three answers, one column each, in '
+        'ONE completion op', () async {
+      final (:api, :socket, :container) = await open();
+
+      final handles = await durableCompareSend(
+        container,
+        'compare these',
+        null,
+        models: const [duplicate, duplicate, duplicate],
+      );
+
+      check(handles).length.equals(3);
+      final assistants =
+          (await db.messagesDao.getForChat(chatId))
+              .where((row) => row.role == 'assistant')
+              .toList()
+            ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+      check(
+        assistants.map(
+          (row) =>
+              (jsonDecode(row.payload) as Map<String, dynamic>)['modelIdx'],
+        ),
+      ).deepEquals([0, 1, 2]);
+      final ops = await db.outboxDao.pendingForChat(chatId);
+      check(ops.where((op) => op.kind == 'requestCompletion')).length.equals(1);
+      final ids = [for (final handle in handles) handle.assistantMessageId];
+      check(
+        completionOf(ops).comparison!.slots
+            .map((slot) => slot.assistantMessageId),
+      ).deepEquals(ids);
+
+      // The queued turn, sent: one request naming each answer with its own
+      // column, under its own question (the server reads the history from
+      // that question's parent).
+      await replay(container);
+      final request = api.requests.single;
+      check(request.messageIds!.map((t) => t.messageId)).deepEquals(ids);
+      check(request.messageIds!.map((t) => t.modelIdx)).deepEquals([0, 1, 2]);
+      final question = request.userMessage!;
+      check(question['content']).equals('compare these');
+      check(question['parentId']).equals('u0');
+      check(question['childrenIds']).isA<List<Object?>>().deepEquals(ids);
+    });
+
+    test('refuses one model alone, writing nothing', () async {
+      final (:api, :socket, :container) = await open();
+
+      await check(
+        durableCompareSend(
+          container,
+          'compare these',
+          null,
+          models: const [duplicate],
+        ),
+      ).throws<ComparisonAdmissionException>(
+        (it) => it
+            .has((e) => e.reason, 'reason')
+            .equals(ComparisonAdmissionFailure.wrongModelCount),
+      );
+      check(await db.messagesDao.getForChat(chatId)).isEmpty();
     });
 
     test('replay sends ONE request that names every answer and binds each '
@@ -9407,6 +9900,45 @@ void main() {
         check(message(a).content).equals('A partial');
         check(message(b).isStreaming).isTrue();
       });
+
+      // Whether its reply then comes back or is lost.
+      for (final replyLost in [false, true]) {
+        test('an answer the server ends while the stop is out is reported '
+            'stopped (reply lost: $replyLost)', () async {
+          final (:api, :socket, :container) = await open(account: _admin);
+          final handles = await durableCompareSend(
+            container,
+            'compare these',
+            null,
+            models: const [duplicate, duplicate],
+          );
+          final [a, b] = [for (final h in handles) h.assistantMessageId];
+          await replay(container);
+          socket.deliver(a, 'chat:completion', {'content': 'A partial'});
+          socket.deliver(b, 'chat:completion', {'content': 'B partial'});
+          ChatMessage message(String id) => container
+              .read(chatMessagesProvider)
+              .firstWhere((candidate) => candidate.id == id);
+          final acknowledge = Completer<void>();
+          api.holdStop = acknowledge;
+
+          final stopping = container.read(stopComparisonAnswerProvider)(a);
+          // The stop is out (its reply held).
+          check(api.stoppedTasks).deepEquals(['task-0']);
+          // The end the stop caused reaches the socket before its reply.
+          socket.deliver(a, 'chat:completion', {
+            'content': 'A partial',
+            'done': true,
+          });
+          check(message(a).isStreaming).isFalse();
+          if (replyLost) api.stopFailure = StateError('no reply');
+          acknowledge.complete();
+
+          check(await stopping).equals(ComparisonAnswerStop.stopped);
+          check(message(a).content).equals('A partial');
+          check(message(b).isStreaming).isTrue();
+        });
+      }
 
       // The second sign-in is the same account, so only the authentication
       // session tells it apart from the one that asked.
@@ -10270,11 +10802,141 @@ void main() {
       }
     });
 
-    test('regenerating the second answer asks for ONLY that answer, in its own '
-        'column, with its own model', () async {
+    // Whichever backend's model the composer holds, a compared answer is
+    // asked of the chat's server, on its own model, in its own column.
+    for (final (composerName, composerOf)
+        in <(String, (Model, List<Override>) Function())>[
+          ('the first model', () => (duplicate, const <Override>[])),
+          // Refused outright before: a LibreChat model continues no other
+          // chat.
+          (
+            'a LibreChat model',
+            () => (
+              libreChatCatalog(
+                startupConfig: const <String, dynamic>{},
+                endpoints: const <String, dynamic>{
+                  'Sample': <String, dynamic>{'order': 0},
+                },
+                models: const <String, List<String>>{
+                  'Sample': <String>['sample-model'],
+                },
+              ).single,
+              const <Override>[],
+            ),
+          ),
+          // A connection kept in the server: before, the answer was asked of
+          // the connection's own model.
+          (
+            'a Direct model kept in the server',
+            () {
+              final profile = DirectConnectionProfile(
+                id: 'kept-profile',
+                name: 'Kept in the server',
+                adapterKey: kOpenAiCompatibleAdapterKey,
+                baseUrl: 'https://provider.example.test/v1',
+                modelIdPrefix: 'kept',
+              );
+              final registry = DirectModelRegistry();
+              final kept = registry
+                  .replaceProfileModels(
+                    profile,
+                    <DirectRemoteModel>[
+                      DirectRemoteModel(
+                        id: 'provider/model',
+                        name: 'Provider model',
+                      ),
+                    ],
+                    source: DirectModelSource.openWebUi,
+                    openWebUiUrlIndex: 0,
+                  )
+                  .single;
+              return (
+                kept,
+                <Override>[
+                  directModelRegistryProvider.overrideWithValue(registry),
+                  effectiveDirectConnectionProfilesFutureProvider.overrideWith(
+                    (ref) async => <DirectConnectionProfile>[profile],
+                  ),
+                ],
+              );
+            },
+          ),
+        ]) {
+      test('with $composerName in the composer, regenerating the second '
+          'answer asks for ONLY that answer, in its own column, with its own '
+          'model', () async {
+        const other = Model(id: 'model-2', name: 'Model 2');
+        final (composer, overrides) = composerOf();
+        final (:api, :socket, :container) = await open(
+          available: const [duplicate, other],
+          modelSelectable: true,
+          overrides: overrides,
+        );
+        final handles = await durableCompareSend(
+          container,
+          'compare these',
+          null,
+          models: const [duplicate, other],
+        );
+        final [a, b] = [for (final h in handles) h.assistantMessageId];
+        await replay(container);
+        socket.deliver(a, 'chat:completion', {'content': 'A', 'done': true});
+        socket.deliver(b, 'chat:completion', {'content': 'B', 'done': true});
+        check(api.requests).length.equals(1);
+        container.read(selectedModelProvider.notifier).set(composer);
+
+        // The answer being redone is the second slot's, so that model must
+        // be asked, in that column.
+        await regenerateMessage(container, 'compare these', null);
+
+        check(api.requests).length.equals(2);
+        final request = api.requests.last;
+        check(request.model).equals('model-2');
+        check(request.messageIds).isNotNull().length.equals(1);
+        check(request.messageIds!.single.modelId).equals('model-2');
+        check(request.messageIds!.single.modelIdx).equals(1);
+        final regenerated = container
+            .read(chatMessagesProvider)
+            .firstWhere((m) => m.id == request.messageIds!.single.messageId);
+        check(regenerated.modelSlot).equals(1);
+      });
+    }
+
+    /// A finished comparison of `model-1` and `model-2`; a Direct model kept
+    /// in the server is picked in the chat since, the model list does not
+    /// hold it (yet), and [composerOf] says what the composer holds; then the
+    /// second answer is regenerated, its failure, if any, kept.
+    Future<({_FanOutApi api, Model kept, Object? failure})>
+    regeneratedAfterAPickTheListLacks(Model Function(Model kept) composerOf)
+    async {
       const other = Model(id: 'model-2', name: 'Model 2');
+      final profile = DirectConnectionProfile(
+        id: 'kept-profile',
+        name: 'Kept in the server',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'https://provider.example.test/v1',
+        modelIdPrefix: 'kept',
+      );
+      final registry = DirectModelRegistry();
+      final kept = registry
+          .replaceProfileModels(
+            profile,
+            <DirectRemoteModel>[
+              DirectRemoteModel(id: 'provider/model', name: 'Provider model'),
+            ],
+            source: DirectModelSource.openWebUi,
+            openWebUiUrlIndex: 0,
+          )
+          .single;
       final (:api, :socket, :container) = await open(
         available: const [duplicate, other],
+        modelSelectable: true,
+        overrides: [
+          directModelRegistryProvider.overrideWithValue(registry),
+          effectiveDirectConnectionProfilesFutureProvider.overrideWith(
+            (ref) async => <DirectConnectionProfile>[profile],
+          ),
+        ],
       );
       final handles = await durableCompareSend(
         container,
@@ -10286,22 +10948,143 @@ void main() {
       await replay(container);
       socket.deliver(a, 'chat:completion', {'content': 'A', 'done': true});
       socket.deliver(b, 'chat:completion', {'content': 'B', 'done': true});
-      check(api.requests).length.equals(1);
+      final question = container
+          .read(chatMessagesProvider)
+          .lastWhere((message) => message.role == 'user');
+      container
+          .read(chatModelPickProvider.notifier)
+          .record(chatId: chatId, modelId: kept.id, promptIds: {question.id});
+      container.read(selectedModelProvider.notifier).set(composerOf(kept));
+      Object? failure;
+      try {
+        await regenerateMessage(container, 'compare these', null);
+      } on Object catch (error) {
+        failure = error;
+      }
+      return (api: api, kept: kept, failure: failure);
+    }
 
-      // The picker holds the first model; the answer being redone is the
-      // second slot's, so that model must be asked, in that column.
-      await regenerateMessage(container, 'compare these', null);
-
+    test('a Direct model picked since the turn that the list does not hold '
+        'yet is the one in the composer: the column asks it by its wire id',
+        () async {
+      final (:api, :kept, :failure) = await regeneratedAfterAPickTheListLacks(
+        (kept) => kept,
+      );
+      check(failure).isNull();
       check(api.requests).length.equals(2);
       final request = api.requests.last;
-      check(request.model).equals('model-2');
-      check(request.messageIds).isNotNull().length.equals(1);
-      check(request.messageIds!.single.modelId).equals('model-2');
+      check(request.model).equals('kept.provider/model');
       check(request.messageIds!.single.modelIdx).equals(1);
-      final regenerated = container
-          .read(chatMessagesProvider)
-          .firstWhere((m) => m.id == request.messageIds!.single.messageId);
-      check(regenerated.modelSlot).equals(1);
+    });
+
+    test('a Direct model picked since the turn that neither the list nor the '
+        'composer holds is never sent to the server by its direct id',
+        () async {
+      final (:api, :kept, :failure) = await regeneratedAfterAPickTheListLacks(
+        (_) => duplicate,
+      );
+      check(failure).isNotNull();
+      check(api.requests).length.equals(1);
+    });
+
+    /// A finished comparison of `model-1` and `model-2`, shown as the phone
+    /// shows a stored one (the second column's answer kept among the
+    /// first's alternatives, each with [firstFiles] and [secondFiles]), then
+    /// Regenerate on the second column's tab, or on the first's when not
+    /// [secondTab], with [composer] in the composer: the request that goes
+    /// out.
+    Future<_FanOutRequest> regenerateSecondColumnTab({
+      List<Map<String, dynamic>>? firstFiles,
+      List<Map<String, dynamic>>? secondFiles,
+      Model? composer = duplicate,
+      bool secondTab = true,
+    }) async {
+      const other = Model(id: 'model-2', name: 'Model 2');
+      final (:api, :socket, :container) = await open(
+        available: const [duplicate, other],
+        modelSelectable: true,
+        imageGenerationAvailable: true,
+      );
+      final handles = await durableCompareSend(
+        container,
+        'compare these',
+        null,
+        models: const [duplicate, other],
+      );
+      final [a, b] = [for (final h in handles) h.assistantMessageId];
+      await replay(container);
+      socket.deliver(a, 'chat:completion', {'content': 'A', 'done': true});
+      socket.deliver(b, 'chat:completion', {'content': 'B', 'done': true});
+      final shown = container.read(chatMessagesProvider);
+      final second = shown.singleWhere((m) => m.id == b);
+      container.read(chatMessagesProvider.notifier).setMessages([
+        for (final message in shown)
+          if (message.id == a)
+            message.copyWith(
+              files: firstFiles,
+              versions: [
+                ChatMessageVersion(
+                  id: b,
+                  content: second.content,
+                  timestamp: second.timestamp,
+                  model: second.model,
+                  modelIdx: 1,
+                  files: secondFiles,
+                ),
+              ],
+            )
+          else if (message.id != b)
+            message,
+      ]);
+      container.read(selectedModelProvider.notifier).set(composer);
+
+      await regenerateHistoricalMessageById(
+        container,
+        a,
+        columnAnswerId: secondTab ? b : null,
+      );
+
+      check(api.requests).length.equals(2);
+      return api.requests.last;
+    }
+
+    test("Regenerate on the second column's tab regenerates that column, "
+        'though the first column is the message shown', () async {
+      final request = await regenerateSecondColumnTab();
+      check(request.model).equals('model-2');
+      check(request.messageIds!.single.modelIdx).equals(1);
+    });
+
+    test('with no model in the composer, Regenerate on the second column\'s '
+        "tab regenerates that column on its own model", () async {
+      final second = await regenerateSecondColumnTab(composer: null);
+      check(second.model).equals('model-2');
+      check(second.messageIds!.single.modelIdx).equals(1);
+    });
+
+    test('with no model in the composer, Regenerate on the first column\'s '
+        "tab regenerates it on its own model", () async {
+      final first = await regenerateSecondColumnTab(
+        composer: null,
+        secondTab: false,
+      );
+      check(first.model).equals('model-1');
+      check(first.messageIds!.single.modelIdx).equals(0);
+    });
+
+    // The composer's image toggle is off in both.
+    const image = <String, dynamic>{'type': 'image', 'url': 'generated.png'};
+
+    test("Regenerate on the second column's tab makes an image again when "
+        "that column's answer was one", () async {
+      final request = await regenerateSecondColumnTab(secondFiles: [image]);
+      check(request.imageGeneration).isTrue();
+    });
+
+    test("Regenerate on the second column's tab makes no image for the first "
+        "column's", () async {
+      final request = await regenerateSecondColumnTab(firstFiles: [image]);
+      check(request.imageGeneration).isFalse();
     });
 
     test('once another model is picked, regenerating a compared answer asks '
@@ -14873,6 +15656,7 @@ class _FanOutRequest {
     required this.messageIds,
     required this.userMessage,
     required this.chatParams,
+    this.imageGeneration = false,
   });
 
   final List<Map<String, dynamic>> messages;
@@ -14881,6 +15665,7 @@ class _FanOutRequest {
   final List<ChatCompletionTarget>? messageIds;
   final Map<String, dynamic>? userMessage;
   final Map<String, dynamic>? chatParams;
+  final bool imageGeneration;
 }
 
 /// An API double for a server that fans one request out to several tasks (or,
@@ -15159,6 +15944,8 @@ class _FanOutApi extends ApiService implements _AssistantIdSource {
     List<ChatCompletionTarget>? messageIds,
     bool viaTether = false,
     String? regenerationMessageId,
+    bool continueAnswer = false,
+    bool queueIfRunning = false,
     ApiAuthSnapshot? authSnapshot,
   }) async {
     requests.add(
@@ -15175,6 +15962,7 @@ class _FanOutApi extends ApiService implements _AssistantIdSource {
         chatParams: chatParams == null
             ? null
             : Map<String, dynamic>.of(chatParams),
+        imageGeneration: enableImageGeneration,
       ),
     );
     onRequest?.call();
