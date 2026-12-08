@@ -71,7 +71,7 @@ void main() {
     expect(headers.value(HttpHeaders.cookieHeader), isNull);
     expect(headers.value(HttpHeaders.refererHeader), isNull);
     expect(headers.value(HttpHeaders.authorizationHeader), isNull);
-    expect(headers.value(HttpHeaders.userAgentHeader), 'Conduit');
+    expect(headers.value(HttpHeaders.userAgentHeader), 'Oxee');
     expect(headers.value(HttpHeaders.acceptHeader), startsWith('image/'));
   });
 

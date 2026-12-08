@@ -42,6 +42,9 @@ enum ChatVoiceModeError {
   /// The recognizer heard nothing for several tries.
   noSpeech,
 
+  /// Android Power saving mode may be blocking on-device speech recognition.
+  onDeviceSttPowerSave,
+
   /// `errorMessage` is text meant for the user (the server's reply error, or
   /// why a call cannot start): show it as it is.
   message,
@@ -106,6 +109,7 @@ class ChatVoiceModeSnapshot {
     this.refusal,
     this.isCollapsed = false,
     this.isMuted = false,
+    this.isSpeaking = false,
     this.isSpeakerphoneEnabled = false,
     this.notice,
     this.noticeCount = 0,
@@ -132,6 +136,7 @@ class ChatVoiceModeSnapshot {
   final VoiceCallRefusal? refusal;
   final bool isCollapsed;
   final bool isMuted;
+  final bool isSpeaking;
   final bool isSpeakerphoneEnabled;
 
   /// The latest notice of the call; [noticeCount] grows with each, so the
@@ -159,6 +164,11 @@ class ChatVoiceModeSnapshot {
         phase == ChatVoiceModePhase.muted;
   }
 
+  /// Whether the assistant is currently speaking and can be interrupted.
+  bool get canStopSpeaking {
+    return isActive && (phase == ChatVoiceModePhase.speaking || isSpeaking);
+  }
+
   ChatVoiceModeSnapshot copyWith({
     ChatVoiceModePhase? phase,
     String? transcript,
@@ -180,6 +190,7 @@ class ChatVoiceModeSnapshot {
     bool clearErrorMessage = false,
     bool? isCollapsed,
     bool? isMuted,
+    bool? isSpeaking,
     bool? isSpeakerphoneEnabled,
     ChatVoiceModeNotice? notice,
     int? noticeCount,
@@ -214,6 +225,7 @@ class ChatVoiceModeSnapshot {
           : refusal ?? this.refusal,
       isCollapsed: isCollapsed ?? this.isCollapsed,
       isMuted: isMuted ?? this.isMuted,
+      isSpeaking: isSpeaking ?? this.isSpeaking,
       isSpeakerphoneEnabled:
           isSpeakerphoneEnabled ?? this.isSpeakerphoneEnabled,
       notice: notice ?? this.notice,

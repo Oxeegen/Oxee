@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt;
 import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -19,13 +21,18 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
+import '../../../platform/native_drawer.dart';
+import '../../../platform/native_screen_launch.dart' show nativeDrawerHandOffs;
 import '../providers/sidebar_providers.dart';
 import '../utils/chat_list_back.dart';
 import 'responsive_drawer_layout.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import 'sidebar_page.dart';
 import 'sidebar_user_pill.dart'
-    show flutterSettingsShowing, sidebarNativeProfilePresenterProvider;
+    show
+        flutterSettingsShowing,
+        sidebarNativeProfilePresenterProvider,
+        watchSidebarProfileImage;
 import 'sidebar_tab_registry.dart';
 import '../../terminal/providers/terminal_providers.dart';
 
@@ -54,6 +61,7 @@ class DrawerShellPage extends ConsumerWidget {
     final scrim = Platform.isIOS
         ? context.colorTokens.scrimMedium
         : context.colorTokens.scrimStrong;
+    final nativeDrawer = !isTablet && ref.watch(nativeDrawerChosenProvider);
 
     return ResponsiveDrawerLayout(
       maxFraction: isTablet
@@ -90,12 +98,90 @@ class DrawerShellPage extends ConsumerWidget {
           ref.read(composerAutofocusEnabledProvider.notifier).set(false);
         } catch (_) {}
       },
+      externalDrawer: nativeDrawer ? NativeDrawer.instance : null,
       drawer: const SidebarPage(),
       layoutBuilder: (layout) => SidebarOverlayDismissListener(
-        child: AppKeyboardShortcuts(child: layout),
+        child: AppKeyboardShortcuts(
+          child: kNativeScreensBuilt
+              ? _NativeDrawerHandOffScope(child: layout)
+              : layout,
+        ),
       ),
       child: NestedNavigatorBackScope(child: child),
     );
+  }
+}
+
+/// Hands what the native drawer asks for to the pages under it, from where
+/// the drawer's controller is in scope, and tells it which chat is open and
+/// which destinations the sidebar offers.
+class _NativeDrawerHandOffScope extends ConsumerStatefulWidget {
+  const _NativeDrawerHandOffScope({required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<_NativeDrawerHandOffScope> createState() =>
+      _NativeDrawerHandOffScopeState();
+}
+
+class _NativeDrawerHandOffScopeState
+    extends ConsumerState<_NativeDrawerHandOffScope> {
+  late final NativeDrawerHandOffs _handOffs = nativeDrawerHandOffs(
+    context,
+    ref,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    final drawer = NativeDrawer.instance..handOffs = _handOffs;
+    ref.listenManual(
+      activeConversationProvider.select((chat) => chat?.id),
+      (_, chatId) => drawer.showChat(chatId),
+      fireImmediately: true,
+    );
+    ref.listenManual(
+      sidebarNavigationSnapshotProvider.select((navigation) => navigation.tabs),
+      (_, tabs) => drawer.showDestinations(tabs),
+      fireImmediately: true,
+    );
+    ref.listenManual(
+      sidebarSelectedHistoryTabProvider,
+      (_, history) => drawer.showHistory(history),
+      fireImmediately: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (identical(NativeDrawer.instance.handOffs, _handOffs)) {
+      NativeDrawer.instance.handOffs = null;
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (ref.watch(nativeDrawerChosenProvider)) {
+      // What the drawer draws as the sliding sidebar does: the profile
+      // button's own image, and the pushed page's corners and colours.
+      final theme = context.conduitTheme;
+      NativeDrawer.instance
+        ..showProfile(
+          watchSidebarProfileImage(
+            context,
+            ref,
+            raster: true,
+          )?.nativeAvatarBytes,
+        )
+        ..showPage(
+          cornerRadius: pushedContentCornerRadius(context),
+          color: theme.surfaceBackground.toARGB32(),
+          textColor: theme.textPrimary.toARGB32(),
+        );
+    }
+    return widget.child;
   }
 }
 
@@ -125,8 +211,11 @@ class _SidebarOverlayDismissListenerState
 
   void _displayRequestedFile() {
     final request = ref.read(terminalDisplayFileProvider);
-    if (!ref.read(appSettingsProvider).slidingSidebarEnabled ||
-        request == null) {
+    // Where Terminal is a page: the sliding layout, and under the native
+    // list, whose hidden tabbed sidebar keeps its Terminal tab idle.
+    if (request == null ||
+        !(ref.read(appSettingsProvider).slidingSidebarEnabled ||
+            ref.read(nativeDrawerChosenProvider))) {
       return;
     }
     if (!identical(request, _request)) {
@@ -164,6 +253,19 @@ class _SidebarOverlayDismissListenerState
       closeSidebarDrawerIfOverlay(context);
     });
     ref.listen(sidebarHistoryTabProvider, (_, _) => _historyRevision++);
+    // A folder gone from the list, deleted from any sidebar or another
+    // device, is no page for Back to return to.
+    ref.listen(foldersProvider, (previous, next) {
+      final before = previous?.asData?.value;
+      final after = next.asData?.value;
+      if (before == null || after == null) return;
+      final kept = {for (final folder in after) folder.id};
+      for (final folder in before) {
+        if (!kept.contains(folder.id)) {
+          NavigationService.forgetPath('/folder/${folder.id}');
+        }
+      }
+    });
     ref.listen(terminalDisplayFileProvider, (_, _) => _displayRequestedFile());
     ref.listen(
       terminalAvailableServersProvider,
@@ -175,6 +277,22 @@ class _SidebarOverlayDismissListenerState
     );
     return widget.child;
   }
+}
+
+/// Opens Settings as Command-comma does: on iOS and iPadOS, the app's native
+/// sheet, as the account button opens it, whether or not the sidebar is
+/// showing.
+void openAppSettings(WidgetRef ref) {
+  final open = ref.read(settingsOpenerProvider).open;
+  final sheet =
+      open != null && ref.read(sidebarNativeProfilePresenterProvider) != null;
+  if (settingsShortcutDestination(nativeSheetAvailable: sheet) ==
+      SettingsDestination.nativeSheet) {
+    unawaited(open!());
+    return;
+  }
+  if (flutterSettingsShowing()) return;
+  unawaited(NavigationService.pushTo(Routes.profile));
 }
 
 /// Takes focus from a field into the app's keyboard shortcuts, as Escape
@@ -264,21 +382,6 @@ class _AppKeyboardShortcutsState extends ConsumerState<AppKeyboardShortcuts> {
     _restingFocus.requestFocus();
   }
 
-  void _openSettings() {
-    // On iOS and iPadOS, the app's native sheet, as the account button opens
-    // it, whether or not the sidebar is showing.
-    final open = ref.read(settingsOpenerProvider).open;
-    final sheet =
-        open != null && ref.read(sidebarNativeProfilePresenterProvider) != null;
-    if (settingsShortcutDestination(nativeSheetAvailable: sheet) ==
-        SettingsDestination.nativeSheet) {
-      unawaited(open!());
-      return;
-    }
-    if (flutterSettingsShowing()) return;
-    unawaited(NavigationService.pushTo(Routes.profile));
-  }
-
   @override
   Widget build(BuildContext context) {
     if (!PlatformInfo.isIOS) return widget.child;
@@ -302,8 +405,8 @@ class _AppKeyboardShortcutsState extends ConsumerState<AppKeyboardShortcuts> {
             selectSidebarTab(context, ref, 3),
         const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
             selectSidebarTab(context, ref, 4),
-        const SingleActivator(LogicalKeyboardKey.comma, meta: true):
-            _openSettings,
+        const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
+            openAppSettings(ref),
         const _ShellEscape(): _dismissTopLayer,
       },
       child: Focus(focusNode: _restingFocus, child: widget.child),

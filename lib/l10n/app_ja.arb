@@ -2991,6 +2991,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "このフォルダーでは{machine}のみ使用できます",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "接続",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -3241,7 +3251,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "共有...",
+  "shareSystemSheet": "共有…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -4984,6 +4994,8 @@
   "hermesConversationsTitle": "会話",
   "hermesBotsTitle": "ボット",
   "hermesConversationsLoadError": "Oxee Hermes の会話を読み込めませんでした。\n設定 → Oxee Hermes で接続を確認してください。",
+  "hermesSearchTitlesOnlyNoServerSearch": "この Oxee Hermes 接続ではチャットの内容を検索できないため、チャットのタイトルのみを検索します。",
+  "hermesSearchTitlesOnlyUnreachable": "現在 Oxee Hermes の検索に接続できないため、読み込み済みのチャットのタイトルのみを検索します。",
   "hermesSchedulesLoading": "スケジュールを読み込んでいます…",
   "hermesSchedulesUnavailable": "スケジュールを利用できません",
   "hermesNoSchedulesYet": "スケジュールはありません",
@@ -5176,6 +5188,8 @@
   "hermesAuthNative": "ネイティブ",
   "hermesAuthDashboard": "ダッシュボード",
   "hermesNativeSignIn": "Oxee Hermes でサインイン",
+  "hermesSwitchToNativeSignIn": "「Oxee Hermes でサインイン」に切り替える",
+  "hermesNativeSignInOffer": "このサーバーは「Oxee Hermes でサインイン」にも対応しています。ダッシュボードのページを経由せず、直接接続します。もう一度サインインが必要ですが、この接続のチャットと設定はそのまま残ります。",
   "hermesDashboardSignIn": "ダッシュボードのサインインを開く",
   "hermesGatewayAccessHeaders": "ゲートウェイアクセスヘッダー",
   "hermesGatewayAccessHeadersHelp": "保護された Oxee Hermes ダッシュボード用の任意のヘッダーです。",
@@ -5315,8 +5329,10 @@
   "markdownShowLess": "表示を減らす",
   "voiceBargeIn": "割り込み",
   "voiceBargeInDescription": "アシスタントの発話中も聞き取りを続け、割り込めるようにします。",
+  "voiceBargeInDeviceOnlyDescription": "オンデバイス音声認識が必要です。",
   "voiceCallSpeakerOn": "スピーカーをオンにする",
   "voiceCallSpeakerOff": "スピーカーをオフにする",
+  "voiceCallStopSpeaking": "発話を停止",
   "colorScheme": "カラースキーム",
   "channelEmptyHint": "チャンネルを作成してグループ会話を始めましょう。",
   "passwordChangeDescription": "アカウントのパスワードを更新",
@@ -7033,5 +7049,188 @@
   "knowledgeBaseEntire": "ナレッジベース全体",
   "@knowledgeBaseEntire": {
     "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
-  }
+  },
+  "chatBackendSignInRequired": "{backend} にサインインしてから、もう一度お試しください。",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Oxee Hermes が設定されていません。設定 → Oxee Hermes で接続してから、もう一度お試しください。",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "このモデルは利用できなくなりました。別のモデルを選んでから、もう一度お試しください。",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Oxee Hermes はオフになっています。設定 → Oxee Hermes でオンにしてから、もう一度お試しください。",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "ツールの承認が必要です: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "{name} を拒否しました",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "{name} の結果を表示",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "{name} を準備中…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "{name} を実行中…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "{name} は完了しませんでした",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "{name} に失敗しました",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "{name} を実行中…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "{name} を使用しました",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "詳細",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "入力",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "すべて表示（{count} 文字）",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "プレビューは応答の完了後に表示できます。",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "埋め込み出力",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "埋め込み出力のプレビューは必要なときに読み込めます。",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "埋め込みプレビュー",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "必要なときに埋め込みプレビューを読み込みます。",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "埋め込みコンテンツを読み込めませんでした。",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "埋め込みコンテンツを読み込めませんでした（HTTP {status}）。",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "HTML プレビュー",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "SVG プレビュー",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "SVG プレビューを読み込む",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Oxee Hermes がファイルを受け付けるのは、Oxee Hermes 自身のチャットだけです。",
+  "hermesFilesOnlyForHermesModels": "Oxee Hermes 用に追加したファイルは Oxee Hermes にのみ送信されます。Oxee Hermes のモデルを選ぶか、ファイルを削除してください。",
+  "labsTitle": "ラボ",
+  "labsArchivedChats": "ネイティブのアーカイブ済みチャット",
+  "labsFooter": "一部の画面のネイティブ版を試せます。変更または削除される場合があります。Oxee Hermes セッションには独自の「アーカイブ済み」リストがあります。",
+  "labsChatList": "ネイティブのチャットリスト",
+  "labsChatListFooter": "このチャットリストは新しい機能です。Oxee Hermes の履歴には「スケジュールされたエージェント」「ボット」「ルーム」「接続を切り替え」がまだありません。オフにすると元に戻ります。Oxee Hermes が唯一のバックエンドの間は、サイドバーはそのままです。",
+  "chatListSectionExpanded": "展開",
+  "chatListSectionCollapsed": "折りたたみ",
+  "archivedChatsEmpty": "アーカイブ済みのチャットはありません",
+  "chatShowEarlier": "以前のメッセージを表示",
+  "chatShowEarlierFailed": "以前のメッセージを読み込めませんでした。もう一度お試しください。",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "このサーバーではメモリがオフになっています。",
+  "ttsVoiceRequiresNetwork": "ネットワークが必要",
+  "voiceCallPowerSaveBlocked": "省電力モードがオンデバイスの音声認識をブロックしている可能性があります。省電力モードをオフにするか、音声入力をサーバーに切り替えてください。"
 }

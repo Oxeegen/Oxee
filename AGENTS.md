@@ -94,9 +94,14 @@ else's task.
    bindings are the exception to "ignored": `conduit_platform_apis.g.dart`,
    `ConduitPlatformApis.g.swift`, and `ConduitPlatformApis.g.kt` are tracked,
    so regenerate and commit all three when `pigeons/` changes. So are the
-   protocol's goldens and the Mac app's Rust types: when a DTO in
-   `packages/conduit_protocol` changes, run its `tool/dump_goldens.dart` and
-   `tool/generate_rust.dart` and commit what they write.
+   protocol's goldens, the Mac app's Rust types and the Swift types in
+   `ios/ConduitProtocol`: when a DTO in `packages/conduit_protocol` changes,
+   run its `tool/dump_goldens.dart`, `tool/generate_rust.dart` and
+   `tool/generate_swift.dart` and commit what they write. When a palette in
+   `packages/conduit_theme` changes, run its `bin/export_theme_json.dart` and
+   `bin/export_theme_swift.dart` and commit the Mac app's `palettes.json` and
+   `ios/ConduitTheme`'s `Generated.swift` with it. The phone's computed
+   colours (`lib/src/color_tokens.dart` there) are in `Generated.swift` too.
 
 ## Hit every surface
 
@@ -258,7 +263,12 @@ Most code changes need no documentation change. Agents can read the code.
   the web search scrapers for on-device models.
 - `packages/conduit_protocol` is the wire contract between `conduitd` and the
   Mac app: pure Dart DTOs, the method and event tables, and their goldens.
-- `apps/daemon` is `conduitd`. `desktop/` is the Mac app, a Cargo workspace:
+- `packages/conduit_services` holds the protocol's services over the core,
+  for any host: the session layer, the services and their composition, the
+  byte routes, and the window-backed ports. Pure Dart, no Flutter, and it
+  never imports `conduitd`.
+- `apps/daemon` is `conduitd`: the desktop's process, transport and stores
+  around those services. `desktop/` is the Mac app, a Cargo workspace:
   the app, its components, the design gallery, its link to `conduitd`, and the
   generated protocol types in `crates/`; its packaging in `packaging/`; and
   GPUI, with the patches its `PATCHES.md` lists, in `vendor/`.

@@ -229,6 +229,13 @@ class FakeSyncApiClient implements SyncApiClient {
     }
   }
 
+  /// Called as each [createChat] starts.
+  void Function()? onCreateChat;
+
+  /// How many of the next [createChat] calls throw a retryable transport
+  /// error.
+  int failCreateChats = 0;
+
   @override
   Future<Map<String, dynamic>> createChat(
     Map<String, dynamic> chatBlob, {
@@ -236,12 +243,25 @@ class FakeSyncApiClient implements SyncApiClient {
   }) async {
     createChatCalls++;
     createChatStarts.add(chatBlob['__localId'] as String? ?? 'create');
+    onCreateChat?.call();
     await Future<void>.delayed(Duration.zero);
     final gate = createChatGate;
     if (gate != null) {
       await gate;
     }
-    return server.createChat(chatBlob, folderId: folderId);
+    if (failCreateChats > 0) {
+      failCreateChats--;
+      throw StateError('injected create failure');
+    }
+    try {
+      return server.createChat(chatBlob, folderId: folderId);
+    } on FakeOpenWebUiHttpException catch (e) {
+      // As the real client: a refused folder is named.
+      if (e.statusCode == 404 && folderId != null) {
+        throw ChatFolderGoneException(folderId);
+      }
+      rethrow;
+    }
   }
 
   /// Called with each [updateChat]'s blob as the push starts.
@@ -332,7 +352,13 @@ class FakeSyncApiClient implements SyncApiClient {
     String id,
     String? folderId,
   ) async {
-    return server.moveChatToFolder(id, folderId);
+    try {
+      return server.moveChatToFolder(id, folderId);
+    } on FakeOpenWebUiHttpException catch (e) {
+      // As the real client: a folder that is gone answers 404, read as null.
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
   }
 
   @override

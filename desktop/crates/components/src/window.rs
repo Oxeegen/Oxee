@@ -20,6 +20,29 @@ pub const TOOLBAR_HEIGHT: f32 = 52.;
 pub const TRAFFIC_LIGHTS: (f32, f32) = (14., (TOOLBAR_HEIGHT - 14.) / 2.);
 /// Room the traffic lights take at the toolbar's leading edge.
 pub const TRAFFIC_LIGHTS_WIDTH: f32 = 78.;
+/// Room the window's own controls take at the leading edge of the main
+/// window's content header while no sidebar is beside it: the traffic
+/// lights' on the Mac, the chrome's off it.
+pub fn leading_room(cx: &App) -> f32 {
+    match crate::chrome::active(cx) {
+        Some(chrome) => chrome.rooms(false).start,
+        None => TRAFFIC_LIGHTS_WIDTH,
+    }
+}
+
+/// Room the window's own controls take at the trailing edge of the main
+/// window's content header (none on the Mac).
+pub fn trailing_room(sidebar_shown: bool, cx: &App) -> f32 {
+    crate::chrome::active(cx).map_or(0., |chrome| chrome.rooms(sidebar_shown).end)
+}
+
+/// Whether a window without chrome of the app's own (Settings, the setup
+/// window) draws under a transparent title bar: on the Mac, where AppKit's
+/// traffic lights sit over its content. Elsewhere the OS draws the title
+/// bar, with its caption buttons and drag (Windows draws none for a
+/// transparent one; the X11 window manager frames it either way).
+pub const OS_TITLE_BAR_TRANSPARENT: bool = cfg!(target_os = "macos");
+
 /// The main window's default and minimum size.
 pub const MAIN_WINDOW_SIZE: (f32, f32) = (1280., 860.);
 pub const MAIN_WINDOW_MIN: (f32, f32) = (720., 480.);
@@ -68,6 +91,13 @@ pub fn quick_ask_options(bounds: Bounds<Pixels>, focus: bool) -> WindowOptions {
     }
 }
 
+/// The app id a window opens with when its options name none: on Linux the
+/// desktop entry's name, which X11's `WM_CLASS` and Wayland's app id carry
+/// so docks group the windows with their launcher.
+pub struct WindowAppId(pub String);
+
+impl gpui_kit::Global for WindowAppId {}
+
 /// How far clear of a scrolled list's edges a control that takes keyboard
 /// focus is brought (points).
 pub const FOCUS_REVEAL_INSET: f32 = 24.;
@@ -75,10 +105,14 @@ pub const FOCUS_REVEAL_INSET: f32 = 24.;
 /// `gpui_kit::open_window`, but with the Root's background cleared so
 /// `Transparent` windows and NSVisualEffectViews show through.
 pub fn open_window_clear_root<V: Render>(
-    options: WindowOptions,
+    mut options: WindowOptions,
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> gpui_kit::Result<(AnyWindowHandle, Entity<V>)> {
+    if options.app_id.is_none() {
+        options.app_id = cx.try_global::<WindowAppId>().map(|id| id.0.clone());
+    }
+    let shown = options.show;
     let mut built = None;
     let window = cx.open_window(options, |window, cx| {
         // Keyboard focus moving into a scrolled list brings the control into
@@ -88,6 +122,12 @@ pub fn open_window_clear_root<V: Render>(
         built = Some(view.clone());
         cx.new(|cx| gpui_kit::base::Root::new(view, window, cx).bg(gpui_kit::transparent_black()))
     })?;
+    // Its content was centred in the work area: its frame stays inside it.
+    if shown {
+        let _ = window.update(cx, |_, window, cx| {
+            crate::frame::keep_inside_work_area(window, cx)
+        });
+    }
     Ok((
         window.into(),
         built.expect("open_window ran its build closure"),
@@ -288,10 +328,24 @@ pub mod macos {
     }
 }
 
-/// The macOS accent colour, or the default blue.
+/// The accent Windows or the Linux desktop reported ([`set_os_accent`]).
+static OS_ACCENT: std::sync::Mutex<Option<Hsla>> = std::sync::Mutex::new(None);
+
+/// Off the Mac, the app reads the OS's accent and keeps it here.
+pub fn set_os_accent(color: Option<Hsla>) {
+    if let Ok(mut accent) = OS_ACCENT.lock() {
+        *accent = color;
+    }
+}
+
+/// The macOS accent colour, the one Windows or the Linux desktop reported,
+/// or the default blue.
 pub fn system_accent_color() -> Hsla {
     #[cfg(target_os = "macos")]
     if let Some(c) = macos::system_accent_color() {
+        return c;
+    }
+    if let Some(c) = OS_ACCENT.lock().ok().and_then(|a| *a) {
         return c;
     }
     gpui_kit::rgb(crate::theme::DEFAULT_SYSTEM_ACCENT).into()

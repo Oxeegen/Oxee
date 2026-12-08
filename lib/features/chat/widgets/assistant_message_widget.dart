@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/utils/model_logos.dart'
+    show ModelLogos, modelLogoCatalogRevisionProvider;
 import 'package:share_plus/share_plus.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
@@ -15,6 +18,7 @@ import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
 
 import 'package:conduit_core/services/structured_output.dart'
     show displayedChatFiles;
+import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart'
@@ -63,9 +67,12 @@ import '../../hermes/widgets/hermes_history_actions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/web_content_embed.dart';
 
+import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
+    show chatModelPickProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatForkAvailability,
+        comparisonColumnModelId,
         errorMentionsReasoningEffort,
         isReasoningEffortRejection,
         isUnconfirmedLibreChatMessage,
@@ -159,6 +166,10 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
   final VoidCallback? onCopy;
   final VoidCallback? onRegenerate;
 
+  /// Regenerates another column of a comparison, named by the answer its tab
+  /// shows; [onRegenerate] regenerates the column of the message itself.
+  final ValueChanged<String>? onRegenerateColumn;
+
   /// Whether the reply may be regenerated (or retried) at all. False in a
   /// coding agent's chat, where only a new message continues it: the action
   /// is then not offered, rather than offered and refused.
@@ -169,6 +180,10 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
   final VoidCallback? onLike;
   final VoidCallback? onDislike;
   final FutureOr<void> Function(String suggestion)? onFollowUpSelected;
+
+  /// The chat's citation numbering, which finds the sources of earlier turns
+  /// this answer cites; without it, the answer shows only its own.
+  final ConversationCitations? citations;
 
   @visibleForTesting
   final VoidCallback? debugOnShellBuild;
@@ -193,11 +208,13 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
     this.suppressStreamingHaptics = false,
     this.onCopy,
     this.onRegenerate,
+    this.onRegenerateColumn,
     this.allowsRegenerate = true,
     this.onDelete,
     this.onLike,
     this.onDislike,
     this.onFollowUpSelected,
+    this.citations,
     this.debugOnShellBuild,
     this.debugOnStreamingContentBuild,
   });
@@ -553,13 +570,19 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (contentChanged) {
       final shellPresentationChanged =
           _displayedContent.trim().isEmpty != raw.trim().isEmpty;
+      // The shown footer lists the earlier sources the text cites.
+      final footerSourcesChanged =
+          _showActionRowNow &&
+          widget.citations != null &&
+          !listEquals(_citedSources(_displayedContent), _citedSources(raw));
       if (shouldFadeStreamingContent) {
         _streamingContentFadeController.value = 0.0;
       }
-      if (mounted && shellPresentationChanged) {
+      if (mounted && (shellPresentationChanged || footerSourcesChanged)) {
         // The shell only needs the empty/non-empty boundary so queued and empty
-        // states can hand off to the live body. Later token batches remain
-        // isolated to the ValueListenableBuilder below.
+        // states can hand off to the live body, and the footer's sources.
+        // Later token batches remain isolated to the ValueListenableBuilder
+        // below.
         setState(() {
           _displayedContent = raw;
         });
@@ -686,6 +709,30 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     return [for (final slot in group.slots) ...slot.answers]
         .where((a) => a.messageId == activeId)
         .firstOrNull;
+  }
+
+  /// The answer a comparison's tab shows when it is another column than the
+  /// message's, and so the one Regenerate and its retries act on; null for
+  /// the message's own column. Everything that regenerates reads this.
+  ChatComparisonAnswer? get _otherColumnAnswer {
+    final group = _comparisonGroup;
+    if (group == null ||
+        !group.isComparison ||
+        widget.onRegenerateColumn == null) {
+      return null;
+    }
+    final shown = _shownAnswer(group);
+    if (shown == null || shown.slot == group.displayedSlot.index) return null;
+    return shown;
+  }
+
+  /// Regenerate for the answer shown: its own column's
+  /// ([_otherColumnAnswer]), else the message's.
+  VoidCallback? get _regenerate {
+    final other = _otherColumnAnswer;
+    final column = widget.onRegenerateColumn;
+    if (other == null || column == null) return widget.onRegenerate;
+    return () => column(other.messageId);
   }
 
   /// The finished answers of this turn a merge may read: the shown answer
@@ -969,7 +1016,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   Widget _buildStreamingContentBody({
     required AssistantResponseBuilder? responseBuilder,
-    required List<ChatSourceReference> activeSources,
+    required List<ChatSourceReference> Function(String content) sourcesFor,
   }) {
     return ValueListenableBuilder<String>(
       valueListenable: _displayedContentListenable,
@@ -978,7 +1025,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         final body = _buildMessageContent(
           displayedContent,
           responseBuilder: responseBuilder,
-          activeSources: activeSources,
+          activeSources: sourcesFor(displayedContent),
         );
         // Always wrap in a FadeTransition with a stable key/type so the widget
         // at this slot survives the streaming/completed boundary.
@@ -1088,6 +1135,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   }
 
   void _buildCachedAvatar() {
+    _cachedAvatarLogoRevision = ModelLogos.revision.value;
     final theme = context.conduitTheme;
     final modelName = _resolveActiveModelName();
     final iconUrl = _resolveActiveModelIconUrl();
@@ -1344,8 +1392,14 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     return false;
   }
 
+  int? _cachedAvatarLogoRevision;
+
   @override
   Widget build(BuildContext context) {
+    final logoRevision = ref.watch(modelLogoCatalogRevisionProvider);
+    if (_cachedAvatarLogoRevision != logoRevision) {
+      _buildCachedAvatar();
+    }
     final message = widget.message;
     final openWebUi = ref.watch(
       activeConversationProvider.select(
@@ -1396,7 +1450,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final showQueuedRecoveryBanner =
         queuedCompletion != null && !showQueuedAsEmptyState;
     final shouldBuildActionFooter = _showActionRowNow && !hasQueuedCompletion;
-    final contentSources = _resolveActiveSources();
     final responseBuilder = ref.watch(assistantResponseBuilderProvider);
     final activeFollowUps = shouldBuildActionFooter
         ? _resolveVisibleFollowUps()
@@ -1406,12 +1459,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         widget.showFollowUps &&
         activeFollowUps.isNotEmpty &&
         _responseCompleted;
-    final activeSources = shouldBuildActionFooter
-        ? contentSources
-        : const <ChatSourceReference>[];
     final footer = shouldBuildActionFooter
         ? _buildFooterBar(
-            activeSources: activeSources,
+            activeSources: _citedSources(_displayedContent),
             includeActions: widget.showActionBar,
           )
         : null;
@@ -1501,7 +1551,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                   // switched and only obscured the one-shot content fade.
                   _buildStreamingContentBody(
                     responseBuilder: responseBuilder,
-                    activeSources: contentSources,
+                    sourcesFor: _citedSources,
                   ),
 
                 if (showQueuedRecoveryBanner) ...[
@@ -1659,18 +1709,20 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final l10n = AppLocalizations.of(context)!;
     final conduitTheme = context.conduitTheme;
     final errorColor = Theme.of(context).colorScheme.error;
-    final accentColor = info.isFailed ? errorColor : conduitTheme.buttonPrimary;
-    final title = info.isFailed
+    final accentColor = info.showsFailed
+        ? errorColor
+        : conduitTheme.buttonPrimary;
+    final title = info.showsFailed
         ? l10n.chatQueuedFailedTitle
         : info.isOffline
         ? l10n.chatQueuedOfflineTitle
         : l10n.chatQueuedPendingTitle;
-    final message = info.isFailed
+    final message = info.showsFailed
         ? l10n.chatQueuedFailedMessage
         : info.isOffline
         ? l10n.chatQueuedOfflineMessage
         : l10n.chatQueuedPendingMessage;
-    final icon = info.isFailed
+    final icon = info.showsFailed
         ? (Platform.isIOS
               ? CupertinoIcons.exclamationmark_triangle
               : Icons.error_outline)
@@ -1707,12 +1759,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      message,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: conduitTheme.textSecondary),
-                    ),
+                    // Its message names Retry, which a request whose parent
+                    // is gone does not offer.
+                    if (!info.parentGone) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        message,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: conduitTheme.textSecondary),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1723,13 +1779,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             spacing: Spacing.xs,
             runSpacing: Spacing.xs,
             children: [
-              ConduitButton(
-                onPressed: () => _retryQueuedCompletion(info),
-                text: l10n.retry,
-                icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-                isCompact: true,
-              ),
-              if (info.isFailed && _isQueuedReasoningEffortRejection(info))
+              if (!info.parentGone)
+                ConduitButton(
+                  onPressed: () => _retryQueuedCompletion(info),
+                  text: l10n.retry,
+                  icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
+                  isCompact: true,
+                ),
+              if (info.isFailed &&
+                  !info.parentGone &&
+                  _isQueuedReasoningEffortRejection(info))
                 ConduitButton(
                   onPressed: () => _retryQueuedWithoutReasoningEffort(info),
                   text: l10n.retryWithoutReasoningEffort,
@@ -2032,6 +2091,17 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       return widget.message.versions[_activeVersionIndex].sources;
     }
     return widget.message.sources;
+  }
+
+  /// The shown answer's own sources, then those of earlier turns [content]
+  /// cites.
+  List<ChatSourceReference> _citedSources(String content) {
+    final sources = _resolveActiveSources();
+    final citations = widget.citations;
+    final message = _chatMessage;
+    return citations == null || message == null
+        ? sources
+        : citations.citedSources(message, content: content, sources: sources);
   }
 
   List<String> _resolveActiveFollowUps() {
@@ -2679,7 +2749,26 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (group == null || !group.isComparison) {
       return ref.read(selectedModelProvider);
     }
-    return _modelByIdOrSelected(_answerModelId);
+    // As the core regenerates it: the column's own model, or one picked in
+    // the chat since its turn was sent.
+    final answer = widget.message as ChatMessage;
+    final question = ref
+        .read(chatMessagesProvider)
+        .where((message) => message.id == group.parentId)
+        .firstOrNull;
+    final pick = ref.read(chatModelPickProvider);
+    final chatId = ref.read(activeConversationProvider)?.id;
+    final modelId = question == null
+        ? null
+        : comparisonColumnModelId(
+            question: question,
+            answer: answer,
+            picked: pick != null && pick.chatId == chatId ? pick : null,
+            answerId: _otherColumnAnswer?.messageId,
+          );
+    return _modelByIdOrSelected(
+      modelId ?? _otherColumnAnswer?.model ?? _answerModelId,
+    );
   }
 
   /// The model the queued completion replays under: always the one the
@@ -2724,7 +2813,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     // "Automatic" clears the local pick and, for a model that was sent it,
     // the chat's saved override. The retry may only start once the clears
     // are confirmed: regenerating with a swallowed persistence failure would
-    // resend the rejected value.
+    // resend the rejected value. Both are taken for the tab shown now: one
+    // chosen while the clear runs does not change which answer is retried.
+    final regenerate = _regenerate;
     final cleared = await clearReasoningEffortForRetry(
       ref,
       _modelForRegeneratedAnswer(),
@@ -2738,7 +2829,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       );
       return;
     }
-    widget.onRegenerate?.call();
+    regenerate?.call();
   }
 
   List<_AssistantFooterAction> _buildFooterActions() {
@@ -2791,7 +2882,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         widget.isStreaming && _responseCompleted;
     final bool canRegenerate =
         widget.allowsRegenerate &&
-        widget.onRegenerate != null &&
+        _regenerate != null &&
         (!isChatStreaming || currentStreamingMessageCompleted);
     final bool canRetryWithoutEffort =
         isErrorMessage &&
@@ -2896,7 +2987,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           id: isErrorMessage ? 'retry' : 'regenerate',
           icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
           label: isErrorMessage ? l10n.retry : l10n.regenerate,
-          onTap: canRegenerate ? widget.onRegenerate : null,
+          onTap: canRegenerate ? _regenerate : null,
           sfSymbol: 'arrow.clockwise',
         ),
       if (canRetryWithoutEffort)
@@ -2974,7 +3065,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               ? CupertinoIcons.arrow_uturn_left
               : Icons.undo_rounded,
           label: l10n.hermesUndoLastTurn,
-          onTap: () => unawaited(undoLastHermesTurnInChat(context, ref)),
+          onTap: () => unawaited(undoLastHermesTurnInChat(context)),
           sfSymbol: 'arrow.uturn.backward',
         ),
       if (_hasShareableResponseText())

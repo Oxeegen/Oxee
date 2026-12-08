@@ -206,6 +206,14 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" brand/tools/ios_signing.py "$RUNNER_TEMP/signing"
       - name: Build (unsigned)
         run: flutter build ios --release --no-codesign --build-name="$VERSION" --build-number="$BUILD"
+      # Upstream's guard (its release.yml does the same): a build holding the
+      # experimental native screens (CONDUIT_NATIVE_SCREENS) never goes to
+      # App Store review.
+      - name: Check the build holds no native screens
+        run: |
+          app=$(ls -d build/ios/iphoneos/Runner.app build/ios/Release-iphoneos/Runner.app 2>/dev/null | head -1)
+          [ -n "$app" ] || { echo "::error::Runner.app not found"; exit 1; }
+          dart run tool/check_ios_build_has_no_native_screens.dart "$app"
       - name: Archive and export
         if: steps.signing.outcome == 'success'
         run: |

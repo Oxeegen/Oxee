@@ -17,7 +17,7 @@ import 'package:conduit_core/models/chat_comparison.dart'
 import 'package:conduit_core/models/openwebui_chat_prompt.dart'
     show openWebUiChatStopRejectsPrompt;
 import 'package:conduit_core/services/answer_copies.dart'
-    show storedAnswerHoldsMoreThan, storedAnswerShows;
+    show showsMoreTextThan, storedAnswerHoldsMoreThan, storedAnswerShows;
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -139,7 +139,15 @@ class PushSync {
           'createChat deferred until folder remap completes: $localId',
         );
       }
-      final resp = await client.createChat(blob, folderId: chat.folderId);
+      Map<String, dynamic> resp;
+      try {
+        resp = await client.createChat(blob, folderId: chat.folderId);
+      } on ChatFolderGoneException {
+        // The server made nothing: the chat is created outside any folder,
+        // here too, as a refused move is.
+        resp = await client.createChat(blob);
+        await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
+      }
       final serverId = resp['id'];
       if (serverId is! String || serverId.isEmpty) {
         throw StateError('createChat response without a string id');
@@ -235,9 +243,12 @@ class PushSync {
       final capturedMessageIds = [for (final m in messages) m.id];
       // A held turn's empty answers never go back: Open WebUI answers a held
       // message only while nothing answers it. One whose delete landed may
-      // still be here, its settle unfinished.
+      // still be here, its settle unfinished. Nor does the answer of a turn
+      // that will ask to be held: the server would move its question below
+      // it. A pull keeps it while the turn is queued.
       final heldAnswers = {
         ...await _db.outboxDao.unsentMessageDeletes(chatId),
+        ...await _db.outboxDao.answersKeptForQueue(chatId),
         for (final m in messages)
           if (_isHeldAnswer(m)) m.id,
       };
@@ -252,7 +263,13 @@ class PushSync {
         for (final message in rows.messages)
           if (_isStoppedHere(message) || _isSettledHere(message)) message.id,
       };
-      rows = await _withSettledAnswers(client, chatId, rows, settled, stop);
+      rows = (await _withSettledAnswers(
+        client,
+        chatId,
+        rows,
+        settled,
+        stop,
+      )).withHistoryFromMessagesList();
 
       var resp = await client.updateChat(
         chatId,
@@ -345,8 +362,15 @@ class PushSync {
             ? resp['folder_id'] as String
             : null;
         final movedFolder = chat.folderId != serverFolderId;
-        if (movedFolder) {
-          await client.moveChatToFolder(chatId, chat.folderId);
+        if (movedFolder &&
+            await client.moveChatToFolder(chatId, chat.folderId) == null) {
+          // Open WebUI answers 404 for a folder it no longer has (a missing
+          // chat is a 401): the chat stays where the server keeps it, here
+          // too, or every later push would ask again.
+          await _db.chatsDao.updateEnvelope(
+            chatId,
+            folderId: Value(serverFolderId),
+          );
         }
 
         // pin/archive toggle-delta (B1): the server only exposes stateless
@@ -443,10 +467,17 @@ class PushSync {
           );
         } else if (ownSave) {
           await _db.chatsDao.keepReadThroughOwnPush(chatId, serverUpdatedAt);
-        } else if (landed != null) {
-          // The server's copy holds what this device never sent or showed:
-          // news, whatever the dates say once a pull stores it.
-          await _db.chatsDao.holdUnread(chatId);
+        }
+        if (!ownSave && landed != null) {
+          // The server's copy holds what this device never sent or showed,
+          // and isn't stored here: news, whatever the dates say once a pull
+          // stores it. Unless the user's own Mark as Read covers it.
+          final held = await _db.chatsDao.getChat(chatId);
+          if (held != null && _coveredByMarkAsRead(held, landed, pushed)) {
+            await _db.chatsDao.keepReadThroughOwnPush(chatId, serverUpdatedAt);
+          } else {
+            await _db.chatsDao.holdUnreadUntilPulled(chatId, serverUpdatedAt);
+          }
         }
       });
     });
@@ -814,6 +845,26 @@ class PushSync {
       storedAnswerShows(a.content, _outputOf(a)) !=
       storedAnswerShows(b.content, _outputOf(b));
 
+  /// Whether the user's own Mark as Read of [chat], made while the server's
+  /// text was not stored here ([ChatsDao.setLastReadAt]), covers what
+  /// [landed], the server's copy, holds beyond [pushed]. A message new here
+  /// is news when it was written after that read, by its `timestamp`. More
+  /// text in a message this device holds can't be dated, so it counts as the
+  /// text the read covered.
+  static bool _coveredByMarkAsRead(
+    ChatRow chat,
+    Map<String, MessageRowData> landed,
+    Map<String, MessageRowData> pushed,
+  ) {
+    if (chat.heldUnread || chat.heldTextAt == null) return false;
+    final read = chat.lastReadAt ?? 0;
+    return landed.entries.every((stored) {
+      if (pushed.containsKey(stored.key)) return true;
+      final written = stored.value.payload['timestamp'];
+      return written is num && written <= read;
+    });
+  }
+
   static bool _differs(MessageRowData a, MessageRowData b) =>
       a.content != b.content || !_deepEquality.equals(a.payload, b.payload);
 
@@ -893,7 +944,19 @@ class PushSync {
       ..._payloadWithout(local.payload, kStoppedHereMetadataKey),
       'done': true,
     };
-    if (!local.payload.containsKey('output')) payload.remove('output');
+    if (!local.payload.containsKey('output')) {
+      payload.remove('output');
+      // An output that shows less text is cleared by name: Open WebUI
+      // 0.13.5 keeps a stored field an update leaves out.
+      final stale = _outputOf(server);
+      if (stale != null &&
+          showsMoreTextThan(
+            local.content,
+            storedAnswerShows(server.content, stale),
+          )) {
+        payload['output'] = null;
+      }
+    }
     return _settledMarked(
       _rowWith(local, content: local.content, payload: payload),
     );

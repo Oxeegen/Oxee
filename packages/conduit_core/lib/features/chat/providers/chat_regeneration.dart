@@ -95,29 +95,57 @@ hermesDesktopRewindTarget({
     for (var index = 0; index < transcript.length; index++)
       if (hermesTranscriptUserContent(transcript[index]) != null) index,
   ];
-  if (userRows.length > ordinal) {
+  var previous = replayedUserIndex - 1;
+  while (previous >= 0 &&
+      (messages[previous].role != 'user' ||
+          hermesUserTurnNeverSent(messages, previous))) {
+    previous--;
+  }
+  final previousRow = previous >= 0
+      ? hermesTranscriptUserRowIndex(
+          transcript: transcript,
+          messages: messages,
+          index: previous,
+          // Every earlier turn in its place: a text found out
+          // of place says nothing of the turns before it.
+          inPlaceOnly: true,
+        )
+      : null;
+  final previousUserPos = previousRow == null
+      ? -1
+      : userRows.indexOf(previousRow);
+  final nextUserPos = previousUserPos >= 0 ? previousUserPos + 1 : ordinal;
+  if (userRows.length > nextUserPos) {
     // A prompt kept off a model switch has no row of its own: what the
     // session stores after the turns kept before it goes, as it left the
     // chat, once those turns are certainly the session's own.
-    var previous = replayedUserIndex - 1;
-    while (previous >= 0 &&
-        (messages[previous].role != 'user' ||
-            hermesUserTurnNeverSent(messages, previous))) {
-      previous--;
-    }
+    // The cut can only begin at the session's first turn when the chat is
+    // certainly showing it: a chat opened on its newest page shows turns the
+    // session holds earlier, and counting turns cannot tell the two apart
+    // while a prompt of this chat never reached the session.
+    final firstShownUser = messages.indexWhere(
+      (message) => message.role == 'user',
+    );
+    final startsAtSessionStart =
+        firstShownUser >= 0 &&
+        userRows.isNotEmpty &&
+        hermesTranscriptUserRowIndex(
+              transcript: transcript,
+              messages: messages,
+              index: firstShownUser,
+            ) ==
+            userRows.first;
+    // The session holds more turns than the chat shows only when the chat
+    // opened on its newest page. As many turns as rows, with this chat's own
+    // unsent prompt among them, is a session that began here.
+    final shownTurns = messages.where((message) => message.role == 'user').length;
+    final openedOnTail =
+        shownTurns < userRows.length ||
+        (shownTurns == userRows.length && !startsAtSessionStart);
     final cut =
         neverSent &&
-            (ordinal == 0 ||
-                hermesTranscriptUserRowIndex(
-                      transcript: transcript,
-                      messages: messages,
-                      index: previous,
-                      // Every earlier turn in its place: a text found out
-                      // of place says nothing of the turns before it.
-                      inPlaceOnly: true,
-                    ) ==
-                    userRows[ordinal - 1])
-        ? hermesTranscriptRowId(transcript[userRows[ordinal]])
+            ((ordinal == 0 && !openedOnTail) || previousUserPos >= 0)
+        ? hermesTranscriptRowId(transcript[userRows[nextUserPos]])
         : null;
     // Otherwise the session holds this turn or a later one, and neither can
     // be told apart for certain: sending again uncut would leave them in
@@ -303,6 +331,18 @@ Future<void> _regenerateHermesMessage(
               : _hermesInputFromPersistedMessage(
                   replayedUser,
                   inputImagesSupported: inputImagesSupported,
+                  // The message keeps the limits its send had; the smaller
+                  // replay budget is for the history before it.
+                  replayImageBudget:
+                      serviceGeneration is HermesDesktopTurnService
+                      ? _HermesReplayImageBudget(
+                          maxImages: kHermesMaxInlineImages,
+                          maxDecodedBytes: kHermesMaxDecodedImageBytes,
+                        )
+                      : _HermesReplayImageBudget(
+                          maxImages: kHermesApiServerMaxImages,
+                          maxDecodedBytes: kHermesApiServerMaxImageBytes,
+                        ),
                 )
         : null,
     localDocumentPromptText: trustedReplayDocumentPrompt?.promptText,
@@ -561,7 +601,7 @@ Future<void> _regenerateDirectMessage(
       reasoningEffort: reasoningEffort,
       localMcpToolIds: localMcpToolIds,
     );
-  } on _DirectOpenWebUiAuthSessionChanged {
+  } on _DirectOpenWebUiAuthSessionChanged catch (error) {
     registry.discardFinalizedOutput(reservation);
     final owner = _DirectConversationOwner(
       conversationId: active.id,
@@ -581,6 +621,7 @@ Future<void> _regenerateDirectMessage(
         owner: owner,
         assistantMessageId: assistant.id,
         isCurrentGeneration: () => registry.isLatest(reservation),
+        partial: error.partial,
       );
     } catch (settlementError, stackTrace) {
       DebugLogger.error(
@@ -748,11 +789,14 @@ Future<void> regenerateEditedHermesUserMessage(
   };
   final edited = original.copyWith(
     content: content,
+    // The text Hermes stored for the prompt as read is the old prompt's: a
+    // replayed history gives the model the edited words. The row it was
+    // read from stays, and is where the edit cuts.
     metadata: <String, dynamic>{
       ...?original.metadata,
       'childrenIds': const <String>[],
       if (!neverSent) kHermesStoredUserContentKey: storedContent,
-    },
+    }..remove(kHermesStoredPromptMeta),
   );
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -852,7 +896,17 @@ Future<void> forgetReplacedHermesStoredContent(
       messages[index].metadata?[kHermesStoredUserContentKey] == null ||
       hermesTranscriptUserRowIndex(
             transcript: transcript,
-            messages: messages,
+            // What the message shows now decides, not the row it was read
+            // from, which may still hold the text before the edit.
+            messages: [
+              for (final (place, message) in messages.indexed)
+                place == index
+                    ? message.copyWith(
+                        metadata: {...?message.metadata}
+                          ..remove(kHermesRowIdMeta),
+                      )
+                    : message,
+            ],
             index: index,
             // The edited text is stored at the turn's own place. Out of
             // place, the same text is a turn another app sent.
@@ -881,13 +935,19 @@ Future<void> forgetReplacedHermesStoredContent(
 /// wrote the answer: so once the user picked a model ([picked]) after the turn
 /// was sent, that model answers in the column. A single-model turn returns
 /// null and regenerates with the picker's model as before.
+///
+/// [answerId] names the answer shown when it is one of the last message's
+/// stored alternatives (another column's answer): that column is the one
+/// regenerated.
 ({String modelId, int slot})? _comparisonRegenerationTarget(
   List<ChatMessage> messages, {
   ChatModelPick? picked,
+  String? answerId,
 }) {
   if (messages.isEmpty || messages.last.role != 'assistant') return null;
   final tail = messages.last;
-  final modelId = tail.model?.trim() ?? '';
+  final shown = tail.versions.where((v) => v.id == answerId).firstOrNull;
+  final modelId = (shown == null ? tail.model : shown.model)?.trim() ?? '';
   if (modelId.isEmpty) return null;
   for (var index = messages.length - 2; index >= 0; index--) {
     final candidate = messages[index];
@@ -901,12 +961,95 @@ Future<void> forgetReplacedHermesStoredContent(
           picked != null && picked.promptIds.contains(candidate.id);
       return (
         modelId: pickedSince ? picked.modelId : modelId,
-        slot: tail.modelSlot,
+        slot: shown == null ? tail.modelSlot : shown.modelIdx ?? 0,
       );
     }
     return null;
   }
   return null;
+}
+
+/// The model regenerating [answer], the answer to [question], runs on when
+/// the caller names none: for one of a comparison's answers, its column's
+/// own model (or the one picked in the chat since that turn was sent,
+/// [picked]), as [_comparisonRegenerationTarget] keeps it; null for an
+/// answer of a single-model turn, which runs on the model selected now.
+///
+/// [answerId] names another column's answer kept among [answer]'s
+/// alternatives, as [_comparisonRegenerationTarget] takes it.
+String? comparisonColumnModelId({
+  required ChatMessage question,
+  required ChatMessage answer,
+  ChatModelPick? picked,
+  String? answerId,
+}) => _comparisonRegenerationTarget(
+  <ChatMessage>[question, answer],
+  picked: picked,
+  answerId: answerId,
+)?.modelId;
+
+/// The listed model of [id], else the one in the composer when it is that
+/// one, else one known by its id alone: a comparison's column model the list
+/// no longer holds is still asked by its id. Never a direct model by its id
+/// alone, which the server would be asked for as its own: null then.
+Model? _listedModel(dynamic ref, String id) {
+  final listed =
+      (ref.read(modelsProvider) as AsyncValue<List<Model>>).asData?.value ??
+      const <Model>[];
+  final selected = ref.read(selectedModelProvider) as Model?;
+  return listed.where((model) => model.id == id).firstOrNull ??
+      (selected?.id == id ? selected : null) ??
+      (DirectModelId.decode(id) == null ? Model(id: id, name: id) : null);
+}
+
+/// One answer of a multi-model turn (only an Open WebUI chat holds one)
+/// regenerates on its own column's model, or the one picked since that turn
+/// was sent, whatever the picker holds now: that column's target in
+/// [conversation], whose transcript ends with [messages] (the open chat's
+/// when null); null otherwise.
+({String modelId, int slot})? _comparisonTargetIn(
+  dynamic ref,
+  Conversation? conversation, {
+  List<ChatMessage>? messages,
+  String? answerId,
+}) {
+  if (ref.read(reviewerModeProvider) == true ||
+      conversation == null ||
+      !conversationUsesOpenWebUiStorage(conversation)) {
+    return null;
+  }
+  return _comparisonRegenerationTarget(
+    messages ?? ref.read(chatMessagesProvider) as List<ChatMessage>,
+    picked: switch (ref.read(chatModelPickProvider) as ChatModelPick?) {
+      final pick? when pick.chatId == conversation.id => pick,
+      _ => null,
+    },
+    answerId: answerId,
+  );
+}
+
+/// The model regenerating [answer], the answer to [question], in the open
+/// chat runs on, as [regenerateMessage] picks it: a comparison column's
+/// ([_comparisonTargetIn]), else the one selected now. A column whose model
+/// can no longer be found ([_listedModel]) throws
+/// [ChatBackendNotReady.modelUnavailable].
+Model? regenerationModelFor(
+  dynamic ref, {
+  required ChatMessage question,
+  required ChatMessage answer,
+  String? answerId,
+}) {
+  final target = _comparisonTargetIn(
+    ref,
+    ref.read(activeConversationProvider) as Conversation?,
+    messages: <ChatMessage>[question, answer],
+    answerId: answerId,
+  );
+  if (target == null) return ref.read(selectedModelProvider) as Model?;
+  return _listedModel(ref, target.modelId) ??
+      (throw const ChatBackendNotReadyException(
+        ChatBackendNotReady.modelUnavailable,
+      ));
 }
 
 /// [_comparisonRegenerationTarget], for tests.
@@ -915,6 +1058,18 @@ Future<void> forgetReplacedHermesStoredContent(
   List<ChatMessage> messages, {
   ChatModelPick? picked,
 }) => _comparisonRegenerationTarget(messages, picked: picked);
+
+/// Whether [model] can write another answer in [conversation] (null: a new
+/// chat): a regenerate runs on the chat's own backend, so a Hermes model
+/// answers again only in a Hermes chat, and a LibreChat model only in a
+/// LibreChat chat. An Open WebUI chat would ask its server for either by an
+/// id it does not know.
+bool modelCanRegenerateIn(Conversation? conversation, Model model) {
+  if (conversation == null) return true;
+  if (isNativeHermesConversation(conversation)) return true;
+  if (isLibreChatConversation(conversation)) return isLibreChatModel(model);
+  return !isHermesModel(model) && !isLibreChatModel(model);
+}
 
 Future<void> regenerateMessage(
   dynamic ref,
@@ -925,6 +1080,7 @@ Future<void> regenerateMessage(
   String? hermesOriginalUserContent,
   String? hermesPreviousUserContent,
   bool hermesPromptNeverSent = false,
+  String? comparisonAnswerId,
 }) async {
   final conversationAtRegenerationStart =
       ref.read(activeConversationProvider) as Conversation?;
@@ -942,7 +1098,16 @@ Future<void> regenerateMessage(
 
   final reviewerMode = ref.read(reviewerModeProvider);
   final api = ref.read(apiServiceProvider);
-  final selectedModelCandidate = ref.read(selectedModelProvider) as Model?;
+  // Decided first, so the transport, the checks below and the model the
+  // answer names all follow it, on every host.
+  final comparisonTarget = _comparisonTargetIn(
+    ref,
+    conversationAtRegenerationStart,
+    answerId: comparisonAnswerId,
+  );
+  final selectedModelCandidate = comparisonTarget == null
+      ? ref.read(selectedModelProvider) as Model?
+      : _listedModel(ref, comparisonTarget.modelId);
   // Admitted with the account and model this regeneration started under. The
   // request below drops it if a terminal turns out to be part of it.
   final codeInterpreterAtRegenerationStart = _admitCodeInterpreter(ref);
@@ -1030,6 +1195,10 @@ Future<void> regenerateMessage(
     throw StateError('A LibreChat model can only continue a LibreChat chat.');
   }
   if (!reviewerMode &&
+      !modelCanRegenerateIn(activeConversation, selectedModel)) {
+    throw StateError('That model cannot answer in this chat.');
+  }
+  if (!reviewerMode &&
       usesHermesTransportForRegeneration(
         selectedModel: selectedModel,
         activeConversation: activeConversation,
@@ -1066,29 +1235,6 @@ Future<void> regenerateMessage(
   if (!reviewerMode && directRoute != null) {
     await _regenerateDirectMessage(ref, route: directRoute);
     return;
-  }
-  // Regenerating one answer of a multi-model turn keeps that answer's model and
-  // column whatever the picker holds now. Read only once the turn is known to be
-  // an Open WebUI one, so the other transports never touch the transcript here.
-  final comparisonTarget = reviewerMode || openWebUiDirectRoute != null
-      ? null
-      : _comparisonRegenerationTarget(
-          ref.read(chatMessagesProvider) as List<ChatMessage>,
-          picked: switch (ref.read(chatModelPickProvider) as ChatModelPick?) {
-            final pick? when pick.chatId == activeConversation.id => pick,
-            _ => null,
-          },
-        );
-  if (comparisonTarget != null) {
-    final listed =
-        (ref.read(modelsProvider) as AsyncValue<List<Model>>).asData?.value ??
-        const <Model>[];
-    selectedModel =
-        listed
-            .where((model) => model.id == comparisonTarget.modelId)
-            .firstOrNull ??
-        Model(id: comparisonTarget.modelId, name: comparisonTarget.modelId);
-    serverModelId = selectedModel.id;
   }
   final regenerationOwner = captureOpenWebUiCompletionOwner(
     ref,

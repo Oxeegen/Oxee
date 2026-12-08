@@ -244,7 +244,7 @@
   "slovak": "Slovenčina",
   "polish": "Polaco",
   "deleteMessagesTitle": "Eliminar mensajes",
-  "deleteMessagesMessage": "¿Eliminar {count} mensajes?",
+  "deleteMessagesMessage": "{count, plural, =1{¿Eliminar 1 mensaje?} other{¿Eliminar {count} mensajes?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -1281,6 +1281,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "En esta carpeta solo se puede usar {machine}",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Conectar",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -1445,7 +1455,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Compartir...",
+  "shareSystemSheet": "Compartir…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -3162,6 +3172,8 @@
   "hermesConversationsTitle": "Conversaciones",
   "hermesBotsTitle": "Bots",
   "hermesConversationsLoadError": "No se pudieron cargar las conversaciones de Oxee Hermes.\nComprueba la conexión en Ajustes → Oxee Hermes.",
+  "hermesSearchTitlesOnlyNoServerSearch": "Esta conexión de Oxee Hermes no puede buscar dentro de los chats, así que solo se buscan los títulos.",
+  "hermesSearchTitlesOnlyUnreachable": "La búsqueda de Oxee Hermes no está disponible ahora, así que solo se buscan los títulos de los chats ya cargados.",
   "hermesSchedulesLoading": "Cargando programaciones…",
   "hermesSchedulesUnavailable": "Las programaciones no están disponibles",
   "hermesNoSchedulesYet": "Aún no hay programaciones",
@@ -3354,6 +3366,8 @@
   "hermesAuthNative": "Nativo",
   "hermesAuthDashboard": "Panel",
   "hermesNativeSignIn": "Iniciar sesión con Oxee Hermes",
+  "hermesSwitchToNativeSignIn": "Cambiar a Iniciar sesión con Oxee Hermes",
+  "hermesNativeSignInOffer": "Este servidor también ofrece Iniciar sesión con Oxee Hermes, que se conecta directamente en lugar de a través de la página del panel. Inicias sesión una vez más; los chats y ajustes de esta conexión se conservan.",
   "hermesDashboardSignIn": "Abrir inicio de sesión del panel",
   "hermesGatewayAccessHeaders": "Encabezados de acceso de la puerta de enlace",
   "hermesGatewayAccessHeadersHelp": "Encabezados opcionales para un panel de Oxee Hermes protegido.",
@@ -3493,8 +3507,10 @@
   "markdownShowLess": "Mostrar menos",
   "voiceBargeIn": "Interrumpir",
   "voiceBargeInDescription": "Sigue escuchando mientras el asistente habla para que puedas interrumpirlo.",
+  "voiceBargeInDeviceOnlyDescription": "Requiere reconocimiento de voz en el dispositivo.",
   "voiceCallSpeakerOn": "Activar el altavoz",
   "voiceCallSpeakerOff": "Desactivar el altavoz",
+  "voiceCallStopSpeaking": "Dejar de hablar",
   "channelEmptyHint": "Crea un canal para iniciar una conversación en grupo.",
   "colorScheme": "Esquema de color",
   "disabled": "Desactivado",
@@ -5111,7 +5127,7 @@
   },
   "hermesShowScheduledRuns": "Mostrar ejecuciones programadas",
   "hermesShowScheduledRunsDescription": "Cada ejecución de un agente programado inicia su propio chat. Desactiva esto para dejar esos chats fuera de la lista de Oxee Hermes. Los anclados se mantienen.",
-  "hermesScheduledRunsHidden": "{count, plural, =1{1 ejecución programada oculta} other{{count} ejecuciones programadas ocultas}}",
+  "hermesScheduledRunsHidden": "{count, plural, one{1 ejecución programada oculta} other{{count} ejecuciones programadas ocultas}}",
   "@hermesScheduledRunsHidden": {
     "placeholders": {
       "count": {
@@ -5211,5 +5227,188 @@
   "knowledgeBaseEntire": "Toda la base de conocimientos",
   "@knowledgeBaseEntire": {
     "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
-  }
+  },
+  "chatBackendSignInRequired": "Inicia sesión en {backend} y vuelve a intentarlo.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "El Oxee Hermes no está configurado. Conéctalo en Ajustes → Oxee Hermes y vuelve a intentarlo.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "Este modelo ya no está disponible. Elige otro modelo y vuelve a intentarlo.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "El Oxee Hermes está desactivado. Actívalo en Ajustes → Oxee Hermes y vuelve a intentarlo.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Se requiere aprobación para la herramienta: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "Se denegó {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "Ver el resultado de {name}",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "Preparando {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "Ejecutando {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "{name} no terminó",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "Falló {name}",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "Ejecutando {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "Se usó {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Detalles",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Entrada",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Mostrar todo ({count} caracteres)",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "La vista previa estará disponible cuando termine la respuesta.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Salida incrustada",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "La vista previa de la salida incrustada se carga cuando la pidas.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "Vista previa incrustada",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "Carga la vista previa incrustada cuando la necesites.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "No se pudo cargar el contenido incrustado.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "No se pudo cargar el contenido incrustado (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "Vista previa de HTML",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "Vista previa de SVG",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "Cargar vista previa de SVG",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Oxee Hermes solo admite archivos en sus propios chats.",
+  "hermesFilesOnlyForHermesModels": "Los archivos añadidos para Oxee Hermes solo van a Oxee Hermes. Elige un modelo de Oxee Hermes o quítalos.",
+  "labsTitle": "Laboratorio",
+  "labsArchivedChats": "Chats archivados nativos",
+  "labsFooter": "Prueba versiones nativas de algunas pantallas. Pueden cambiar o desaparecer. Las sesiones de Oxee Hermes mantienen su propia lista de Archivado.",
+  "labsChatList": "Lista de chats nativa",
+  "labsChatListFooter": "Esta lista de chats es nueva. En su historial de Oxee Hermes aún faltan «Agentes programados», «Bots», «Salas» y «Cambiar de conexión»; desactívala para recuperarlos. Mientras Oxee Hermes sea tu único backend, la barra lateral se queda como está.",
+  "chatListSectionExpanded": "Expandido",
+  "chatListSectionCollapsed": "Contraído",
+  "archivedChatsEmpty": "No hay chats archivados",
+  "chatShowEarlier": "Mostrar anteriores",
+  "chatShowEarlierFailed": "No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "Las memorias están desactivadas en este servidor.",
+  "ttsVoiceRequiresNetwork": "Requiere red",
+  "voiceCallPowerSaveBlocked": "El modo de ahorro de energía puede estar bloqueando el reconocimiento de voz en el dispositivo. Desactiva el ahorro de energía o cambia Voz a texto a Servidor."
 }

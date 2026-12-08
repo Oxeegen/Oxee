@@ -492,7 +492,7 @@ pub fn form_note_answered(
         .text_size(px(t.metrics.small))
         .text_color(color)
         .when(ok, |d| d.child(icon(IconName::CircleCheck, 13., color)))
-        .child(message.clone())
+        .child(div().flex_1().min_w_0().child(message.clone()))
         .child(live_text("live", Some(message), Priority::Medium).attempt(attempt))
 }
 
@@ -787,7 +787,7 @@ pub fn pem_picker_locked(
                 div()
                     .max_w(px(180.))
                     .truncate()
-                    .font_family(conduit_components::theme::MONO_FONT)
+                    .font_family(conduit_components::theme::mono_font())
                     .text_size(px(t.metrics.small))
                     .text_color(r.text_subtle)
                     .child(f.label.clone()),

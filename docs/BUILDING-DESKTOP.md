@@ -71,7 +71,7 @@ or `desktop/`: those run from the repository root.
 ### Run the dev app
 
 ```sh
-(cd ../apps/daemon && dart build cli)        # conduitd, again after core, daemon or protocol changes
+(cd ../apps/daemon && dart build cli)        # conduitd, again after core, services, daemon or protocol changes
 crates/app/run.sh                            # build and run through a .app wrapper
 crates/app/run.sh --shots /tmp/shots         # the smoke pass: screenshots, then quit
 crates/app/run.sh --build-only               # build the .app, don't run it
@@ -96,6 +96,59 @@ profiles vouch for it ([Signing and App Intents](#signing-and-app-intents),
 own development identity is opt-in: set `CONDUIT_SIGN_IDENTITY`, as for a
 bundle ([Apple Development test builds](#apple-development-test-builds)).
 `CONDUIT_DEV_WIDGET=1` embeds the widget in the dev bundle.
+
+### Windows and Linux (phase 1, dev builds only)
+
+Conduit Desktop builds and runs from a checkout on Windows and Linux too
+(packages: [Build the Windows and Linux packages locally](#build-the-windows-and-linux-packages-locally)):
+
+```sh
+crates/app/run.sh                            # Linux: the binary itself, no bundle
+crates/app/run.sh --register-scheme          # Linux: conduit:// links open this build
+crates/app/run.sh --unregister-scheme        # ... and no longer
+```
+
+```powershell
+crates\app\run.ps1                           # Windows: the binary itself
+crates\app\run.ps1 -RegisterScheme           # conduit:// links open this build
+crates\app\run.ps1 -UnregisterScheme         # ... and no longer
+```
+
+`run.ps1` needs PowerShell 7 (`pwsh`).
+
+Registering is the only step that changes the system, and only when asked:
+per-user keys under `HKCU\Software\Classes\conduit` on Windows; on Linux a
+`conduit-dev.desktop` file in `$XDG_DATA_HOME/applications`, made the
+`x-scheme-handler/conduit` default with `xdg-mime`. Either refuses to take
+over another handler without `-Force` / `--force`, and unregistering
+removes only this build's. Tests never register anything.
+
+The dev app keeps its data in `<Local AppData>\Conduit Dev\User Data`
+(the known folder, wherever it was moved) and `$XDG_DATA_HOME/conduit-dev`,
+its logs and crash files in `<Local AppData>\Conduit Dev\Logs` and
+`$XDG_STATE_HOME/conduit-dev/logs`, and its master key in Credential
+Manager or the Secret Service. A second launch of a profile hands its
+`conduit://` links and files to the app that runs it and exits. On Linux,
+the app runs on XWayland when the session has it, however it's started (the
+web views embed only in X11 windows); `CONDUIT_WAYLAND=1` keeps Wayland's
+own windows. Windows and Linux results come from CI (`Workspace (Windows)`,
+`Workspace (Linux)`, `Desktop daemon (Windows|Linux build + smoke)`); a Mac
+only type-checks them (`cargo clippy --target x86_64-pc-windows-msvc` or
+`x86_64-unknown-linux-gnu`, with no-op C tool shims, since no cross linker
+is set up).
+
+The smoke pass off the Mac is `--smoke <file>` (the Mac's is `--shots`,
+which only the Mac runs, as `--smoke` only Windows and Linux do). On a
+profile of its own, as every scripted run, it waits for the connection
+(the handshake), asks the daemon for a diagnostics export, opens Settings ›
+About and quits through the app's Quit. It writes its `SMOKE` lines to the
+file, never to stdout (a Windows release build has no console window), and
+exits 0 with `SMOKE passed` last only if every check passed and, after the
+quit, `conduitd` exited 0 on stdin EOF; otherwise 1, with a `SMOKE FAILED`
+line for each reason. On Linux it needs a display (Xvfb will do) and a
+Secret Service. Whatever ends the app, `conduitd` ends with it there: it
+runs in a job that closes with the app's process on Windows, and gets the
+parent-death signal on Linux.
 
 ### The test harness (`harness` feature)
 
@@ -131,8 +184,9 @@ cargo test --workspace --locked
 Some tests open real windows (the AccessKit walks of the gallery, the chat
 view and the shell windows, and the web views' media policy); set
 `CONDUIT_SKIP_UI_TESTS=1` on a machine without a logged-in session. On the
-Dart side, `conduitd` and the protocol have their own suites (`dart test` in
-`apps/daemon` and `packages/conduit_protocol`), and
+Dart side, `conduitd`, the services it hosts and the protocol have their own
+suites (`dart test` in `apps/daemon`, `packages/conduit_services` and
+`packages/conduit_protocol`), and
 `dart run tool/generate_rust.dart --check` in `packages/conduit_protocol`
 fails when `desktop/crates/protocol/src/generated.rs` is stale.
 `dart run tool/check_changed.dart`, from the repository root, runs the fast
@@ -148,8 +202,8 @@ runners are few, so pull requests run less:
   release bundle (and with it the notices check) only when it changes
   what goes into the bundle or how it is made: `desktop/packaging/`,
   `desktop/vendor/`, a `Cargo.toml`, `Cargo.lock`, the toolchain, the
-  whisper library (`apps/daemon/native/`), the daemon's `pubspec.yaml`,
-  `pubspec.lock`, or the desktop workflows.
+  whisper library (`apps/daemon/native/`), the daemon's or the services'
+  `pubspec.yaml`, `pubspec.lock`, or the desktop workflows.
 - A pull request into another pull request's branch (a stacked one) skips
   the macOS jobs: Workspace, the bundle, **Desktop daemon (macOS build +
   smoke)** and **Push Swift core**. They run once it is retargeted onto
@@ -166,14 +220,14 @@ never a real one. Each has its own README:
 
 | Tool | What it starts |
 | --- | --- |
-| [`tool/local_owui`](../tool/local_owui/README.md) | Open WebUI 0.13.4 in a venv, seeded with invented users, folders, chats, notes, channels, a knowledge base and files; a fake model (streaming, tools, images, speech, transcription), a fake Hermes API server, a fake Open Terminal, a sign-in proxy, a two-step sign-in account and a synthetic "other site" for remote pictures |
+| [`tool/local_owui`](../tool/local_owui/README.md) | Open WebUI 0.13.5 in a venv, seeded with invented users, folders, chats, notes, channels, a knowledge base and files; a fake model (streaming, tools, images, speech, transcription), a fake Hermes API server, a fake Open Terminal, a sign-in proxy, a two-step sign-in account and a synthetic "other site" for remote pictures |
 | [`tool/local_librechat`](../tool/local_librechat/README.md) | a fake LibreChat server for the LibreChat passes and tests |
 | [`tool/local_hermes_live`](../tool/local_hermes_live/README.md) | a fake live-voice vendor and a loopback TURN relay, for a Hermes voice call |
 
 From the repository root (the `cd` lines included):
 
 ```sh
-tool/local_owui/owui.sh setup     # once: a venv with open-webui 0.13.4
+tool/local_owui/owui.sh setup     # once: a venv with open-webui 0.13.5
 tool/local_owui/owui.sh up        # start it with its fakes, seed it
 (cd apps/daemon && dart test test/live_server_test.dart)
 (cd desktop && crates/app/run.sh --shots /tmp/shots --e2e chat)
@@ -226,8 +280,9 @@ CONDUIT_USER_DATA=/tmp/p-1 CONDUIT_LOGS=/tmp/l-1 \
   passes change the seed, and `rendering` restarts the server.
 - Run one GUI pass at a time: another Conduit window takes the activation
   and greys the screenshots' chrome.
-- On Open WebUI 0.13.4, which moved Personal Connections and direct
-  connections into Tether, `integrations` stops once its pane opens, and
+- Open WebUI 0.13.4 moved Personal Connections and direct connections into
+  Tether, so against it and later releases `integrations` stops once its
+  pane opens, and
   `direct-advanced` (the connection kept in the account) and
   `apps-leftovers` (the personal terminal's preview) skip those steps.
   Each prints a `SMOKE e2e skip` line.
@@ -321,6 +376,148 @@ identities refuse it.
 
 Without `CONDUIT_SIGN_IDENTITY` the bundle is signed ad hoc: it runs on the
 Mac that built it, and Gatekeeper (`spctl`) rejects it anywhere else.
+
+## Build the Windows and Linux packages locally
+
+Windows gets a per-user installer (Inno Setup) and Linux a `.deb` and an
+`.rpm` (nfpm), all x64 and unsigned for now. CI builds them as a rehearsal
+on the same paths as the Mac bundle (`Windows installer (rehearsal)`,
+`Linux packages (rehearsal)`), keeps them as workflow artifacts (never a
+release), and installs them on fresh runners (`Windows install smoke`,
+`Linux install smoke`). Given an update key, Windows updates itself through
+WinSparkle and Linux shows when a newer version exists (see
+[Updates on Windows and Linux](#updates-on-windows-and-linux)).
+
+```powershell
+desktop\packaging\windows\build.ps1 -Notices <file>   # version 0.0.0
+desktop\packaging\windows\build.ps1 -Notices <file> -Version 1.2.0
+desktop\packaging\windows\build.ps1 -Notices <file> -Version 1.2.0 -UpdatePublicKey <WINDOWS_PUBLIC_ED_KEY>
+desktop\packaging\windows\smoke.ps1 -Installer desktop\target\windows\Conduit-1.2.0\Conduit-1.2.0-windows-x64-setup.exe
+```
+
+```sh
+desktop/packaging/linux/package.sh                   # version 0.0.0
+desktop/packaging/linux/package.sh --version 1.2.0
+desktop/packaging/linux/package.sh --version 1.2.0 --update-public-key <LINUX_PUBLIC_ED_KEY>
+desktop/packaging/notices/notices.sh --target x86_64-pc-windows-msvc --out <file>   # build.ps1's -Notices
+desktop/packaging/linux/smoke.sh desktop/target/linux/Conduit-1.2.0/conduit-desktop_1.2.0-1_amd64.deb
+```
+
+Each builds the app in release mode without the test harness
+(`CONDUIT_VERSION` set) and conduitd with `dart build cli`, stages the
+install folder, the app with `conduitd/bin/conduitd[.exe]` and its SQLite
+beside it (what `paths::packaged_daemon_for` looks for, so the installed
+app runs in the production flavour), the model logo catalog and the
+[third-party notices](#third-party-notices) for that target, checks it
+(`packaging/winlinux.py layout`: complete, no test harness, and on Windows
+no DLL of a C/C++ runtime Windows lacks), then packages it. Output goes to
+`desktop/target/windows/Conduit-<version>/` and
+`desktop/target/linux/Conduit-<version>/`, with the staged folder in
+`stage/`; a second run moves the previous folder aside. `-SkipRust`,
+`-SkipDaemon` / `--skip-rust`, `--skip-daemon` reuse earlier builds. The
+version follows the Mac's rule (`X.Y.Z`; see
+[Versions and build numbers](#versions-and-build-numbers)); Windows' file
+version is `X.Y.Z.0`.
+
+**Windows** (`build.ps1`, PowerShell 7.4; Rust with MSVC, Flutter/Dart and
+Python 3): the app is linked with the C runtime in (`+crt-static`), so it
+needs no Visual C++ Redistributable. `ISCC` names an Inno Setup compiler to
+use; without it the script downloads the Inno Setup that
+`packaging/windows/tools.env` pins, checks its SHA-256 and installs it into
+`desktop/target/inno/<version>/`. `conduit.iss` installs, per user with no
+administrator, into `%LOCALAPPDATA%\Programs\Conduit`:
+
+- the app with `WinSparkle.dll` and `conduitd\` beside it, a Start menu
+  entry (and a desktop one if chosen);
+- under `HKCU\Software\Classes`: `conduit://`, and Open With for the
+  Mac's document types (`OpenWithProgids`, `Applications\conduit-desktop.exe\SupportedTypes`),
+  never as their default app;
+- a running Conduit and its conduitd are closed before files are
+  replaced, and before uninstalling removes them (`conduit.iss`'s
+  `[Code]`): Restart Manager lists what has the app's `.exe` and `.dll`
+  files open, and only the processes running from the install folder are
+  shut down. Run by hand, Setup asks first, in Inno Setup's own words (its
+  Preparing to Install page's); No stops the install. Inno Setup's
+  `CloseApplications` is off: it shuts down every
+  program and service with those files open, such as Windows' Program
+  Compatibility Assistant service just after the app starts. Run with
+  `/RELAUNCH=1` (as WinSparkle runs an update), Setup starts the app again
+  when it's done;
+- uninstalling removes all of that and always keeps the user's data,
+  without asking: chats and files saved on the computer, settings and logs
+  in `%LOCALAPPDATA%\Conduit`, and the key that encrypts them in Credential
+  Manager (Windows Credentials: the generic credentials named
+  `app.cogwheel.conduit.desktop:masterKey…`). Someone who wants them gone
+  deletes that folder and those credentials.
+
+Its AppId (`AppGuid` in `conduit.iss`) must never change. The wizard's text
+is Inno Setup's own, in its translations of the app's languages (Chinese
+has none and gets English).
+
+**Linux** (`package.sh`, on Linux x86_64: Rust, Flutter/Dart, python3,
+`readelf` and `dpkg-shlibdeps` from dpkg-dev, and the build libraries
+above): nfpm is `NFPM`, or the version `packaging/linux/tools.env` pins,
+downloaded into `desktop/target/nfpm/<version>/` and checked. The packages
+install `/usr/lib/conduit/` (the app with `conduitd/` beside it),
+`/usr/bin/conduit-desktop` (a link), the desktop entry
+`/usr/share/applications/conduit-desktop.desktop` (`conduit://`, Open
+With for the Mac's document types, `Exec=… %U`, and `StartupWMClass`, the
+`WM_CLASS` and Wayland app id the windows carry), hicolor icons and
+`/usr/share/doc/conduit-desktop/` (the licence and the third-party notices).
+The notices are also in `/usr/lib/conduit/`, beside the app, where Settings
+› About opens them: a minimized system (dpkg's `path-exclude`, rpm's
+`nodocs`) drops the doc folder's copy.
+The desktop entry never makes Conduit a file type's default app: GIO (and
+so GNOME's file manager and `xdg-open`) takes an app that lists a type
+itself before the default of the type's parent. So it lists `text/plain`
+for Markdown, CSV and JSON, which reach GNOME's text editor through it,
+and leaves out the Office formats, which reach the Archive Manager through
+`application/zip` wherever no office suite is installed (`winlinux.py
+types desktop-entry`).
+`package.sh --notices FILE` takes the notices; without it, it runs
+`notices.sh` (cargo-about needed). Removing a package keeps the user's
+data: `~/.local/share/conduit`, the logs in `~/.local/state/conduit/logs`,
+and the key in the Secret Service (the keyring's items for
+`app.cogwheel.conduit.desktop`) or, if chosen, the key file
+`~/.local/share/app.cogwheel.conduit.desktop.master-key`; someone who
+wants them gone deletes those. Their dependencies come from the binaries: the
+`.deb`'s from `dpkg-shlibdeps`, so build on the oldest release to support
+(CI: Ubuntu 22.04, glibc 2.35), and the `.rpm`'s as sonames and glibc
+symbol versions, which any rpm distribution resolves. The renderer loads
+Vulkan or EGL at run time (recommended, not required); the master key goes
+to the Secret Service, or the opt-in key file. nfpm packages the staged
+files' modes, so `package.sh` sets them whatever the builder's umask
+(folders and executables 0755, the rest 0644) and checks each built
+package's listing (`dpkg-deb -c`, `rpm -qlvp`): everything root's and
+readable by every user.
+
+`smoke.ps1` and `smoke.sh` install the package for the current user (or
+into `/usr`), check what it installed and registered, run the installed
+app's `--smoke` pass (on Linux under Xvfb, on a session bus of its own
+with GNOME Keyring on an unencrypted default keyring of the smoke's own,
+never the user's, so nothing prompts), check no conduitd is left, and
+uninstall,
+checking nothing is left but the user's data. `smoke.sh` also checks no
+file type the app opens gets another default app (GIO, asked before and
+after in a GNOME-like desktop of the smoke's own) and the windows'
+`WM_CLASS` is the entry's `StartupWMClass`; `smoke.ps1` installs over the
+running app, as WinSparkle runs an update, checks the app starts again,
+and uninstalls while that app and its conduitd run. With `-UpdateFeed DIR` / `--update-feed DIR` they serve
+`DIR` on 127.0.0.1 while the smoke pass runs, and its update check (the
+`--smoke` pass asks the updater for one) must find nothing newer: CI's
+rehearsal builds the packages with a throwaway key and that feed's URL. `smoke.sh --container PACKAGE` checks a package in a
+clean distribution container: its dependencies resolve every library and
+the app starts. Run them only on a machine meant for it (CI, a test VM).
+
+`packaging/winlinux_test.py` tests the helper; `winlinux-icons.sh` remakes
+`windows/conduit.ico` and `linux/icons/` from `assets/icons/icon.png` (on a
+Mac, with sips).
+
+**Unsigned installers.** Until Windows signing is set up, SmartScreen stops
+the installer on first run ("Windows protected your PC", publisher
+unknown), and Smart App Control, where it's on, blocks it outright. Release
+notes for an unsigned build say so: choose **More info**, then **Run
+anyway**, and check the download against the release's SHA-256 first.
 
 ## Privacy prompts
 
@@ -569,6 +766,34 @@ Automatically". There is one stable channel, so there is nothing to choose.
 Without the framework (dev builds) the menu item is disabled and About says
 updates come with the installed app. Sparkle's decisions go to the app log
 (`updates: found …`, `none`, `downloaded`, `installing`, `stopped: …`).
+Sparkle is the Mac's `Updater` (`crates/app/src/updates.rs`), the interface
+the menu and About use.
+
+### Updates on Windows and Linux
+
+A build given an update key has an updater: `build.ps1 -UpdatePublicKey`
+and `package.sh --update-public-key` compile the key and the feed URL into
+the app (`CONDUIT_UPDATE_PUBLIC_ED_KEY`, `CONDUIT_UPDATE_FEED_URL`;
+`crates/app/src/updates/config.rs`). The feed defaults to
+`appcast-windows.xml` or `appcast-linux.xml` beside the Mac's appcast
+(`packaging/winlinux_feed.py url`); `-UpdateFeedUrl` / `--update-feed-url`
+name another (CI's rehearsal serves one on 127.0.0.1). Without a key there
+is no updater, and About says updates come with the installed app. Both
+check that feed daily (on by default) and on **Check Now**.
+
+- **Windows: WinSparkle** (`updates/winsparkle.rs`). `build.ps1` ships the
+  `WinSparkle.dll` that `packaging/windows/tools.env` pins, beside the app.
+  WinSparkle checks the downloaded installer's EdDSA signature with the
+  build's key and runs it with the feed item's arguments; the installer
+  closes the app, replaces the files and starts the app again.
+- **Linux: a notice** (`updates/notice.rs`). The app checks the feed's own
+  signature as `lib.sh verify_feed` does (`updates/feed.rs`) and offers a
+  newer stable release's download page. It never installs anything. The
+  packages require `ca-certificates`, which the HTTPS feed needs.
+
+What each decides goes to the app log (`updates: up to date`, `found …`,
+`failed: …`). The feeds, the keys and their rotation are in
+[RELEASING-DESKTOP.md](RELEASING-DESKTOP.md#windows-and-linux-updates).
 
 The Sparkle key, the signed appcast and where it is hosted, the release
 workflow (tags make **draft** releases; publishing a draft makes its feed
@@ -672,7 +897,11 @@ before compiling.
 ## Third-party notices
 
 `THIRD_PARTY_NOTICES.md` is generated, not committed: `bundle.sh build`
-writes it into each bundle's `Resources` (Settings › About opens it), and
+writes it into each bundle's `Resources`, the Windows and Linux packages
+install their own (Settings › About opens the installed copy in the
+system's plain-text app, never Conduit: the Mac's default app, Notepad on
+Windows, the desktop's app for `text/plain` on Linux; else the
+repository's page on the notices), and
 CI's `desktop.yml` runs the generator's check with the release bundle
 (see [Checks](#checks) for when that runs).
 
@@ -685,8 +914,10 @@ It lists the components bundled directly (the vendored and modified
 gpui-pre, Sparkle, whisper.cpp, SQLite, the Dart runtime, mermaid, Chart.js,
 noVNC, Lucide, the KaTeX fonts), every Rust crate in the `conduit-desktop`
 binary (cargo-about, `about.toml`, `about.hbs`) and every Dart package in
-conduitd, each grouped by licence text. Every run fails unless the set is
-complete: each crate `cargo tree` puts in the app for Apple Silicon is
+conduitd, each grouped by licence text. `--target x86_64-pc-windows-msvc`
+or `x86_64-unknown-linux-gnu` makes the Windows and Linux packages' notices
+(their crates; no Sparkle or whisper.cpp). Every run fails unless the set is
+complete: each crate `cargo tree` puts in the app for the target is
 listed with an accepted licence, each Dart package has a licence file, and
 each bundled component's text is found. Licence texts that are not in a
 package on disk live in `desktop/packaging/notices/texts/`; see

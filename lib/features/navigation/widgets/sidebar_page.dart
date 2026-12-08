@@ -8,11 +8,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
+    show kNativeScreensBuilt;
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 
 import 'package:conduit_core/sync/sync_engine.dart';
 
 import '../../../core/services/haptic_service.dart';
+import '../../../platform/native_drawer.dart' show nativeDrawerChosenProvider;
+import '../../../platform/native_screen_launch.dart';
+import '../../../platform/native_screens.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
@@ -44,6 +50,41 @@ const double _kSidebarSearchCloseActionReserve = 64;
 const double _kSidebarSearchFieldReserve = 96;
 // Mirrors Conduit platform UI's iPadOS window-control reservation.
 const double _kSidebarWindowedLeadingInset = 62;
+// Smallest display logical shortest side that can host iPadOS window controls.
+const double _kSidebarWindowedMinDisplayShortestSide = 600;
+// Physical pixel slack so fractional scaling never misclassifies full-screen.
+const double _kSidebarWindowedPhysicalTolerance = 1.0;
+
+@visibleForTesting
+bool isSidebarWindowedDisplay({
+  required Size displayPhysicalSize,
+  required double displayDevicePixelRatio,
+  required Size viewportPhysicalSize,
+}) {
+  if (displayDevicePixelRatio <= 0) return false;
+  final displayLogicalShortestSide =
+      displayPhysicalSize.shortestSide / displayDevicePixelRatio;
+  if (displayLogicalShortestSide < _kSidebarWindowedMinDisplayShortestSide) {
+    return false;
+  }
+  return (displayPhysicalSize.longestSide - viewportPhysicalSize.longestSide)
+              .abs() >
+          _kSidebarWindowedPhysicalTolerance ||
+      (displayPhysicalSize.shortestSide - viewportPhysicalSize.shortestSide)
+              .abs() >
+          _kSidebarWindowedPhysicalTolerance;
+}
+
+bool _isSidebarWindowed(BuildContext context) {
+  final display = View.of(context).display;
+  final viewportPhysicalSize =
+      MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
+  return isSidebarWindowedDisplay(
+    displayPhysicalSize: display.size,
+    displayDevicePixelRatio: display.devicePixelRatio,
+    viewportPhysicalSize: viewportPhysicalSize,
+  );
+}
 
 @visibleForTesting
 double resolveSidebarWindowedLeadingInset({
@@ -95,11 +136,14 @@ class _SidebarNavigationItem {
   final SidebarTabDescriptor descriptor;
 }
 
-/// Keeps all sidebar tab subtrees mounted and only toggles which one is active.
+/// Lazily mounts each sidebar tab on first visit and keeps visited tabs
+/// mounted while toggling which one is active.
 ///
-/// This preserves scroll position and local widget state across tab switches on
-/// every platform, including the iOS 26 native-tab workaround.
-class _SidebarTabStack extends StatelessWidget {
+/// This avoids building and initializing off-screen tabs (Notes, Channels,
+/// Terminal, Hermes) on the first `/chat` frame while preserving scroll
+/// position and local widget state across tab switches on every platform,
+/// including the iOS 26 native-tab workaround.
+class _SidebarTabStack extends StatefulWidget {
   const _SidebarTabStack({
     required this.tabs,
     required this.activeIndex,
@@ -111,33 +155,60 @@ class _SidebarTabStack extends StatelessWidget {
   final bool showBottomNavigation;
 
   @override
+  State<_SidebarTabStack> createState() => _SidebarTabStackState();
+}
+
+class _SidebarTabStackState extends State<_SidebarTabStack> {
+  final Set<Key> _visitedKeys = <Key>{};
+
+  void _markActiveVisited() {
+    if (widget.activeIndex >= 0 && widget.activeIndex < widget.tabs.length) {
+      _visitedKeys.add(widget.tabs[widget.activeIndex].layerKey);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _markActiveVisited();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SidebarTabStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _markActiveVisited();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Stack(
       fit: StackFit.expand,
       children: [
-        for (var index = 0; index < tabs.length; index++)
-          KeyedSubtree(
-            key: tabs[index].layerKey,
-            child: IgnorePointer(
-              ignoring: index != activeIndex,
-              child: TickerMode(
-                enabled: index == activeIndex,
-                child: ExcludeFocus(
-                  excluding: index != activeIndex,
-                  child: ExcludeSemantics(
-                    excluding: index != activeIndex,
-                    child: Opacity(
-                      opacity: index == activeIndex ? 1 : 0,
-                      child: tabs[index].bodyBuilder(
-                        showBottomNavigation: showBottomNavigation,
-                        active: index == activeIndex,
+        for (var index = 0; index < widget.tabs.length; index++)
+          if (index == widget.activeIndex ||
+              _visitedKeys.contains(widget.tabs[index].layerKey))
+            KeyedSubtree(
+              key: widget.tabs[index].layerKey,
+              child: IgnorePointer(
+                ignoring: index != widget.activeIndex,
+                child: TickerMode(
+                  enabled: index == widget.activeIndex,
+                  child: ExcludeFocus(
+                    excluding: index != widget.activeIndex,
+                    child: ExcludeSemantics(
+                      excluding: index != widget.activeIndex,
+                      child: Opacity(
+                        opacity: index == widget.activeIndex ? 1 : 0,
+                        child: widget.tabs[index].bodyBuilder(
+                          showBottomNavigation: widget.showBottomNavigation,
+                          active: index == widget.activeIndex,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
       ],
     );
   }
@@ -412,18 +483,7 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
         : const SidebarProfileAppBarLeading();
   }
 
-  bool _isWindowed(BuildContext context) {
-    final displaySize = View.of(context).display.size;
-    final logicalSize = MediaQuery.sizeOf(context);
-    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final viewportSize = Size(
-      logicalSize.width * devicePixelRatio,
-      logicalSize.height * devicePixelRatio,
-    );
-
-    return (displaySize.longestSide != viewportSize.longestSide) ||
-        (displaySize.shortestSide != viewportSize.shortestSide);
-  }
+  bool _isWindowed(BuildContext context) => _isSidebarWindowed(context);
 
   List<AdaptiveAppBarAction> _sidebarAppBarActions({
     required BuildContext context,
@@ -589,10 +649,19 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
       selectSidebarTab(context, ref, index);
     }
 
-    final sidebarTabStack = _SidebarTabStack(
-      tabs: tabs,
-      activeIndex: activeIndex,
-      showBottomNavigation: hasBottomNavigationBar,
+    // Under the native drawer this sidebar is built but never shown, and
+    // the drawer opens the destinations as full pages: a destination tab
+    // left selected here would keep a second list of it at work.
+    final chatsIndex = navigation.tabs.indexOf(SidebarTabId.chats);
+    final stackIndex = ref.watch(nativeDrawerChosenProvider) && chatsIndex >= 0
+        ? chatsIndex
+        : activeIndex;
+    final sidebarTabStack = _withHistoryHeader(
+      _SidebarTabStack(
+        tabs: tabs,
+        activeIndex: stackIndex,
+        showBottomNavigation: hasBottomNavigationBar,
+      ),
     );
 
     Widget withSyncProgress(Widget child) => Stack(
@@ -695,13 +764,26 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
 void _selectSlidingSidebarTab(BuildContext context, WidgetRef ref, int index) {
   final navigation = ref.read(sidebarNavigationSnapshotProvider);
   if (index < 0 || index >= navigation.tabs.length) return;
-  final selected = sidebarTabDescriptor(navigation.tabs[index]);
+  openSidebarDestinationPage(context, ref, navigation.tabs[index]);
+}
+
+/// Shows [destination]'s full page, as the sliding sidebar's rows do. The
+/// native chat list leaves the sidebar's own tab as it is ([selectTab]
+/// false): in the tabbed layout, Flutter's sidebar under it would show the
+/// destination's list too, a second one at work.
+void openSidebarDestinationPage(
+  BuildContext context,
+  WidgetRef ref,
+  SidebarTabId destination, {
+  bool selectTab = true,
+}) {
+  final selected = sidebarTabDescriptor(destination);
   final current = sidebarTabForLocation(NavigationService.currentRoute ?? '');
   if (current != selected.id) {
     sidebarTabDescriptor(current).behavior.onDeselected(ref);
     selected.behavior.onSelected(ref);
   }
-  ref.read(sidebarActiveTabProvider.notifier).set(selected.id);
+  if (selectTab) ref.read(sidebarActiveTabProvider.notifier).set(selected.id);
   closeSidebarSearch(ref);
   NavigationService.router.go(selected.location);
   closeSidebarDrawerIfOverlay(context);
@@ -732,14 +814,9 @@ class _SlidingSidebarPage extends ConsumerWidget {
     final chatTab = historyTabs.firstWhere((tab) => tab.id == historyTab);
     final isSearching = ref.watch(sidebarHeaderSearchExpandedProvider);
     final composeChrome = DrawerChromeCompositionScope.shouldCompose(context);
-    final display = View.of(context).display.size;
-    final viewport =
-        MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
     final leadingInset = resolveSidebarWindowedLeadingInset(
       usesNativeIOS26Chrome: PlatformInfo.isIOS26OrHigher(),
-      isWindowed:
-          display.longestSide != viewport.longestSide ||
-          display.shortestSide != viewport.shortestSide,
+      isWindowed: _isSidebarWindowed(context),
       isIOSAppOnMac: PlatformInfo.isIOSAppOnMac,
     );
     // The tabbed sidebar's surface, so both layouts follow the theme alike.
@@ -764,11 +841,13 @@ class _SlidingSidebarPage extends ConsumerWidget {
             tab.id == SidebarTabId.chats
                 // Notes, Terminal and Channels are Open WebUI features, so
                 // they lead only its history.
-                ? const SidebarHistoryHeaderScope(
-                    header: _SlidingSidebarDestinations(),
-                    child: ChatsDrawer(),
+                ? _withHistoryHeader(
+                    const ChatsDrawer(),
+                    const _SlidingSidebarDestinations(),
                   )
-                : const HermesSessionsTab(showBottomNavigationBar: false),
+                : _withHistoryHeader(
+                    const HermesSessionsTab(showBottomNavigationBar: false),
+                  ),
         ],
       ),
     );
@@ -929,6 +1008,93 @@ class _SlidingSidebarPage extends ConsumerWidget {
         else
           SizedBox.square(dimension: controlExtent),
       ],
+    );
+  }
+}
+
+/// [child]'s histories under [header], and in debug iOS builds with native
+/// screens under the native placeholder's entry first, whatever the backend.
+Widget _withHistoryHeader(Widget child, [Widget? header]) {
+  final rows = [
+    if (kDebugMode && kNativeScreensBuilt && Platform.isIOS)
+      const _NativeDebugEntry(
+        key: ValueKey<String>('sidebar-native-placeholder'),
+        label: 'Native placeholder (debug)',
+        screen: NativeScreen.placeholder,
+      ),
+    ?header,
+  ];
+  if (rows.isEmpty) return child;
+  return SidebarHistoryHeaderScope(
+    header: rows.length == 1
+        ? rows.single
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rows,
+          ),
+    child: child,
+  );
+}
+
+/// Opens a native screen that stands for no Flutter screen directly: the
+/// placeholder, which proves the way into a native screen and back
+/// (docs/internals/phone-protocol-host.md). Its label is debug text, not an
+/// app string.
+class _NativeDebugEntry extends ConsumerWidget {
+  const _NativeDebugEntry({
+    required super.key,
+    required this.label,
+    required this.screen,
+  });
+
+  final String label;
+  final NativeScreen screen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = context.conduitTheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    return ChatStyleSidebarTile(
+      selected: false,
+      onTap: () => unawaited(presentNativeScreen(context, ref, screen)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: kConversationTileMinHeight,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: kSidebarRowHorizontalPadding,
+            vertical: Spacing.sm,
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: scaler.scale(_SidebarDestinationGlyph.extent),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Icon(
+                    Icons.construction_outlined,
+                    size: scaler.scale(_SidebarDestinationGlyph.symbolSize),
+                    color: theme.textSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: _SidebarDestinationGlyph.gap),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: sidebarRowTitleLineStyle().copyWith(
+                    color: theme.textSecondary,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -360,6 +360,72 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.3",
+      "title": "Nieuw",
+      "intro": "Hoi! Open WebUI 0.13.5 wordt ondersteund, de chatlijst toont bij elke dienst welke chats aan het antwoorden zijn, en een chat die je hebt gelezen blijft gelezen op je andere apparaten. Antwoorden met code via een directe verbinding streamen nu gelijkmatig, en er zijn veel kleinere verbeteringen in synchronisatie, chats en Hermes.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.13.5: de app werkt zonder compatibiliteitswaarschuwing, en terminals, codeeragents, geplande taken en de standaardmachine van een model blijven werken. Een chat in een map die aan een machine is gekoppeld, draait op die machine, en de terminalkeuze zegt dat. Citaten die over het hele gesprek zijn genummerd, openen de juiste bron, ook een uit een eerdere beurt, en een bericht dat je stuurt terwijl een antwoord nog loopt, wacht daarop in plaats van een tweede te starten.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chatlijst: chats die LibreChat, een directe verbinding, een Apple-model of Hermes in Open WebUI beantwoordt, laten zien dat ze antwoorden, en een gepauzeerde LibreChat-chat laat zien dat hij op je goedkeuring wacht. De chat op je scherm blijft gelezen, hier en op je andere apparaten, een chat als gelezen of ongelezen markeren springt niet meer even terug, een LibreChat-chat hernoemen markeert hem niet meer als ongelezen, en het aantal ongelezen berichten van een kanaal blijft stijgen met meldingen uit.",
+          "icon": "direct"
+        },
+        {
+          "text": "Synchronisatie: je wachtwoord wijzigen wist niet langer de concepten, niet-gesynchroniseerde notities en nog niet verstuurde wijzigingen op dit apparaat. Een notitiewijziging van net toen je sessie afliep, wordt verstuurd nadat je opnieuw inlogt, in plaats van de synchronisatie van die notitie stil te leggen. Een chat hernoemen wordt niet meer teruggedraaid door een opslag die al onderweg was, en live-updates komen na een netwerkstoring terug zonder de app opnieuw te starten. Een bericht aan een dienst waar je bent uitgelogd of die niet is ingesteld, zegt wat je moet doen en bewaart je concept.",
+          "icon": "direct"
+        },
+        {
+          "text": "Chats: Nieuwe chat stopt geen antwoord meer dat een directe verbinding, een Apple-model of Hermes nog aan het schrijven is; het wordt afgemaakt in zijn eigen chat. Onder een tabblad van Modellen vergelijken maakt Opnieuw genereren die kolom opnieuw met zijn eigen model. Chats uit imports of andere apps beantwoorden je berichten en tonen ze meteen, een verwijderde eerste vraag blijft verwijderd, en de laatste beurt van een chat ongedaan maken laat geen leeg scherm meer achter. Een direct model of Hermes-model dat je koos, blijft gekozen als je van Open WebUI-account wisselt.",
+          "icon": "polish"
+        },
+        {
+          "text": "Directe verbindingen: een lang antwoord met code streamt gelijkmatig in plaats van te bevriezen tot het twee keer zo lang is. Modellen die gestructureerd denkwerk sturen, zoals Mistral Large 4, mislukken niet meer, en een validatiefout van de provider zegt welk veld werd geweigerd. In directe, Apple- en Hermes-chats verdwijnt wat je stuurt meteen uit het berichtveld.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: chats tonen de titel die de gateway ze geeft en volgen een nieuwe naam, en de melding van een afgerond antwoord gebruikt die titel, of de naam van de bot in een botchat. Bestanden voor een Hermes-model gaan alleen naar zijn eigen chats en komen dus nooit op een Open WebUI-server terecht. Vanaf Hermes 0.23 zijn actieve botchats weer gemarkeerd, en als een botchat niet opent, zie je waarom. Op een Desktop Gateway houdt een prompt met een bestand zijn tekst en bestandslabel, en de enige beurt van een chat ongedaan maken maakt hem leeg.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Talen en spraak: toolaanroepen in antwoorden en voorbeelden van ingesloten webinhoud staan in je eigen taal in plaats van in het Engels. Spraakdetectie tijdens dicteren en spraakoproepen doet veel minder werk per audioframe, zodat lange gesprekken minder geheugen gebruiken.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Nieuw",
+      "intro": "Hoi! Open WebUI 0.14.0 wordt ondersteund. Een map verwijderen laat de chats en notities erin nu staan, en afmelden bij één account meldt de andere niet meer af. Lange Hermes-chats openen bij de nieuwste berichten, spraakoproepen krijgen een knop Stop met spreken en de app start sneller.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: de app werkt zonder compatibiliteitswaarschuwing. Antwoorden, Stoppen, titels, tags en takenlijsten werken met de nieuwe routes van de server, geplande taken kun je weer aanmaken en bewerken, en het antwoord van een model in een kanaal groeit terwijl het wordt geschreven. Meldingen van antwoorden hebben de nieuwste Conduit Push-functie nodig, die de pushinstellingen je beheerder als update aanbieden. Geabonneerde agenda's zijn alleen-lezen, zoals de server bepaalt.",
+          "icon": "direct"
+        },
+        {
+          "text": "Mappen en delen: een map verwijderen vanuit de zijbalk laat de chats en notities erin nu staan; eerder werden ze ook op de server verwijderd. Een chat die je schreef in een map die vóór het verzenden is verwijderd, komt buiten elke map op de server aan. Geopend vanuit de zijbalk toont het deelvenster de bestaande link van een chat, zodat Link kopiëren hem niet meer ongemerkt bijwerkt. Open WebUI-chats hebben Chat dupliceren in hun menu's.",
+          "icon": "direct"
+        },
+        {
+          "text": "Accounts en geheugen: afmelden wist het account eerst van dit apparaat, zodat wisselen van account of een server toevoegen in de tussentijd je andere accounts niet meer afmeldt en het verlaten account afgemeld blijft. Geheugen volgt de standaard van de server tot je zelf kiest, en de pagina Geheugen meldt wanneer de server herinneringen heeft uitgezet in plaats van eindeloos te laden. Een LibreChat-account houdt zijn tabblad Chats als Hermes ook is ingesteld.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: lange chats openen bij de nieuwste berichten, met Eerdere tonen voor oudere, en een botchat met een lange laatste beurt opent zonder lang wachten. Zoeken in het tabblad Hermes vindt nu chats en meldt wanneer alleen titels doorzocht kunnen worden. Een antwoord dat klaar is terwijl de chat opent, verschijnt in plaats van Denken... met Stoppen, en een onbereikbare gateway wordt meteen gemeld. Een verbinding die zich via het dashboard aanmeldt, kan Overschakelen naar Aanmelden met Hermes zonder te worden verwijderd.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Spraak: oproepen hebben een knop Stop met spreken terwijl de assistent spreekt, en op Android blijven oproepen met spraakherkenning op de server luisteren na de eerste beurt. Onderbreken staat uit bij spraakherkenning op de server en legt uit dat het herkenning op het apparaat nodig heeft. Android markeert elke apparaatstem met Op dit apparaat of Vereist netwerk, en een oproep meldt wanneer de energiebesparingsmodus de spraakherkenning kan blokkeren.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats: de app start sneller, en lange antwoorden vragen minder rekenwerk tijdens het streamen en als ze klaar zijn. Een prompt die je deelt of vanuit Opdrachten verstuurt, komt in de nieuwe chat in plaats van het concept van een andere chat te vervangen. Directe verbindingen wachten tot 30 minuten tot een traag lokaal model begint te antwoorden. De tekst in het redeneervenster (Dacht …) kun je selecteren en kopiëren. Op de iPhone is het bijlagenpaneel even hoog als het toetsenbord en blijven de rijen leesbaar, en op sommige iPhones, zoals de 13 mini, laat de zijbalk geen gat meer naast je avatar. Op Android blijft de profielknop Instellingen openen.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

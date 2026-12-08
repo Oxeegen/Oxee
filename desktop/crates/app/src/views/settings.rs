@@ -32,6 +32,7 @@
 //! [`data_controls`]). Accounts ends with Sign Out (this
 //! account, or all of them).
 
+pub mod account_security;
 pub mod audio;
 pub mod chats;
 pub mod connection;
@@ -40,11 +41,17 @@ pub mod connections;
 pub mod controls;
 pub mod data_controls;
 pub mod hermes;
+pub mod hermes_agent;
+pub mod hermes_fallbacks;
+pub mod hermes_model;
+pub mod hermes_tasks;
+pub mod interface;
 pub mod librechat_memories;
 pub mod notifications;
 pub mod personalization;
 pub mod profile;
 pub mod server_sheet;
+pub mod user_variables;
 pub mod webhook_editor;
 
 use std::rc::Rc;
@@ -291,6 +298,7 @@ pub fn shortcut_label(action: ShortcutAction, l10n: &L10n) -> String {
         A::ToggleSidebar => l10n.desktop_shortcut_toggle_sidebar(),
         A::ReadAloud => l10n.desktop_read_aloud(),
         A::VoiceCall => l10n.voice_call_title(),
+        A::ToggleSidePane => l10n.desktop_shortcut_toggle_side_pane(),
     }
 }
 
@@ -389,6 +397,44 @@ fn fixed_keys(command: FixedCommand, keys: String, label: String) -> ShortcutFie
     .fixed(true)
 }
 
+/// What signing out of every account removes, from this Mac or this
+/// computer.
+fn sign_out_all_message(l10n: &L10n) -> String {
+    crate::l10n::mac_or_pc(
+        l10n.desktop_sign_out_all_message(),
+        l10n.desktop_sign_out_all_message_pc(),
+    )
+}
+
+/// Clear Local Data's message: "this Mac" on the Mac, "this computer"
+/// elsewhere.
+fn clear_local_data_body(l10n: &L10n) -> String {
+    if cfg!(target_os = "macos") {
+        l10n.desktop_clear_local_data_confirm_body()
+    } else {
+        l10n.desktop_clear_local_data_confirm_body_pc()
+    }
+}
+
+/// What Clear Local Data removes, from this Mac or this computer.
+fn clear_local_data_hint(l10n: &L10n) -> String {
+    if cfg!(target_os = "macos") {
+        l10n.desktop_clear_local_data_hint()
+    } else {
+        l10n.desktop_clear_local_data_hint_pc()
+    }
+}
+
+/// Where the diagnostic report is shown: Finder, File Explorer, or its
+/// folder in the Linux desktop's file manager.
+fn export_diagnostics_hint(l10n: &L10n) -> String {
+    match crate::keymap::KeyOs::CURRENT {
+        crate::keymap::KeyOs::Mac => l10n.desktop_export_diagnostics_hint(),
+        crate::keymap::KeyOs::Windows => l10n.desktop_export_diagnostics_hint_windows(),
+        crate::keymap::KeyOs::Linux => l10n.desktop_export_diagnostics_hint_linux(),
+    }
+}
+
 /// A palette's localized name.
 fn palette_label(id: &str, l10n: &L10n) -> String {
     match id {
@@ -445,6 +491,8 @@ pub struct SettingsView {
     pub personalization: Option<Entity<personalization::PersonalizationPane>>,
     pub chats: Option<Entity<chats::ChatsPane>>,
     pub audio: Option<Entity<audio::AudioPane>>,
+    /// Settings › Hermes Agent's gateway setting fields.
+    hermes_agent: Option<Entity<hermes_agent::AgentFields>>,
     pub data_controls: Option<Entity<data_controls::DataControlsPane>>,
     pub notifications: Option<Entity<notifications::NotificationsPane>>,
     pub personal_connections: Option<Entity<connections::PersonalConnectionsPane>>,
@@ -495,8 +543,11 @@ impl SettingsView {
             }),
             cx.observe(&stores.session, |_, _, cx| cx.notify()),
             cx.observe(&stores.app_settings, |_, _, cx| cx.notify()),
+            cx.observe(&stores.interface, |_, _, cx| cx.notify()),
             cx.observe(&stores.hermes_admin, |_, _, cx| cx.notify()),
         ];
+        // Opening Settings reads them too, whichever pane it opens on.
+        stores.interface.update(cx, |s, cx| s.refresh(cx));
         if let Some(shell) = cx.try_global::<Desktop>().map(|d| d.shell.clone()) {
             subscriptions.push(cx.observe(&shell, |_, _, cx| cx.notify()));
         }
@@ -512,6 +563,9 @@ impl SettingsView {
                 audio.update(cx, |a, cx| a.stop_preview(cx));
             }
         }));
+        if tab == Tab::Hermes {
+            hermes_agent::tab_shown(&stores, cx);
+        }
         let account = stores.accounts.read(cx).scope_key();
         // The system's answers may have changed since (System Settings).
         crate::desktop::refresh_statuses(cx);
@@ -526,6 +580,7 @@ impl SettingsView {
             personalization: None,
             chats: None,
             audio: None,
+            hermes_agent: None,
             data_controls: None,
             notifications: None,
             personal_connections: None,
@@ -576,6 +631,12 @@ impl SettingsView {
     /// change comes through here, so a recording never outlives its pane.
     pub fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if tab != self.tab {
+            // The API key shown belongs to the Profile pane while it shows.
+            if self.tab == Tab::Profile
+                && let Some(profile) = self.profile.clone()
+            {
+                profile.update(cx, |p, _| p.forget_security());
+            }
             // Recording belongs to the pane it started in, and so does
             // Preview Voice.
             self.settings.update(cx, |s, cx| s.stop_recording(cx));
@@ -587,12 +648,21 @@ impl SettingsView {
             }
             self.tab = tab;
             self.switched = Some(cx.background_executor().now());
+            // The account's Interface settings, as the web or the phone
+            // may have changed them since: read each time a pane showing
+            // them is shown.
+            if matches!(tab, Tab::Appearance | Tab::Chats | Tab::Audio) {
+                self.stores.interface.update(cx, |s, cx| s.refresh(cx));
+            }
             // Direct Connections reads the account's connections again
             // each time it is shown, as mobile's page does.
             if tab == Tab::Direct
                 && let Some(p) = &self.direct
             {
                 p.update(cx, |p, cx| p.refresh_quietly(cx));
+            }
+            if tab == Tab::Hermes {
+                hermes_agent::tab_shown(&self.stores, cx);
             }
             cx.notify();
             // Personal Connections reads them again each time it is shown,
@@ -620,15 +690,27 @@ impl SettingsView {
             // Already down: it keeps the keyboard.
             let handle = sheet.handle;
             cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, window, _| window.activate_window());
+                let _ = handle.update(cx, |_, window, cx| {
+                    conduit_components::chrome::activate(window, cx)
+                });
             });
             return;
         }
         let stores = self.stores.clone();
+        let over = window.bounds();
+        let room = (crate::views::sheet::Hang::NATIVE == crate::views::sheet::Hang::Dialog)
+            .then(|| crate::views::sheet::dialog_room(over));
+        let title = cx.l10n().desktop_add_account();
         let opened = conduit_components::window::open_window_clear_root(
-            add_account::window_options(),
+            add_account::window_options(&title, over),
             cx,
-            |window, cx| cx.new(|cx| AddAccountSheet::new(stores, window, cx)),
+            move |window, cx| {
+                cx.new(|cx| {
+                    let mut sheet = AddAccountSheet::new(stores, window, cx);
+                    sheet.room = room;
+                    sheet
+                })
+            },
         );
         let (handle, view) = match opened {
             Ok(v) => v,
@@ -637,27 +719,45 @@ impl SettingsView {
                 return;
             }
         };
+        // The window manager's close (×, Alt+F4) is Cancel, as Esc.
+        let cancel = view.downgrade();
+        let _ = handle.update(cx, |_, window, cx| {
+            window.on_window_should_close(cx, move |_, cx| {
+                let Some(view) = cancel.upgrade() else {
+                    return true;
+                };
+                cx.defer(move |cx| view.update(cx, |s, cx| s.cancel(cx)));
+                false
+            })
+        });
         self._add_sheet = Some(cx.subscribe_in(
             &view,
             window,
             |this, _, event: &ServerFormEvent, window, cx| {
                 this.close_add_sheet(window, cx);
                 // A Hermes connection or a provider: its editor, once the
-                // sheet has gone (AppKit hangs one sheet at a time).
+                // sheet's window has gone (AppKit hangs one sheet at a time,
+                // and a Windows dialog is owned by the window in front).
                 match event {
                     ServerFormEvent::AddHermes => {
                         this.show_tab(Tab::Hermes, cx);
                         let stores = this.stores.clone();
-                        cx.defer_in(window, move |_, window, cx| {
-                            crate::views::hermes_connection::open(&stores, None, window, cx)
+                        let settings_window = window.window_handle();
+                        crate::views::sheet::once_sheet_window_gone(cx, move |cx| {
+                            let _ = settings_window.update(cx, |_, window, cx| {
+                                crate::views::hermes_connection::open(&stores, None, window, cx)
+                            });
                         });
                         return;
                     }
                     ServerFormEvent::AddDirect => {
                         this.show_tab(Tab::Direct, cx);
                         let pane = this.direct_pane(window, cx);
-                        cx.defer_in(window, move |_, window, cx| {
-                            pane.update(cx, |p, cx| p.open_editor(None, false, window, cx))
+                        let settings_window = window.window_handle();
+                        crate::views::sheet::once_sheet_window_gone(cx, move |cx| {
+                            let _ = settings_window.update(cx, |_, window, cx| {
+                                pane.update(cx, |p, cx| p.open_editor(None, false, window, cx))
+                            });
                         });
                         return;
                     }
@@ -814,6 +914,19 @@ impl SettingsView {
             hermes::MCP_MENU | hermes::CATALOG_MENU => {
                 hermes::choose(&self.stores, menu, value, window, cx)
             }
+            menu if menu.starts_with(hermes_fallbacks::MENU_PREFIX) => hermes_fallbacks::choose(
+                &self.stores,
+                &menu[hermes_fallbacks::MENU_PREFIX.len()..],
+                value,
+                cx,
+            ),
+            menu if menu.starts_with(hermes_agent::MENU_PREFIX) => hermes_agent::choose(
+                &self.stores,
+                &menu[hermes_agent::MENU_PREFIX.len()..],
+                value,
+                window,
+                cx,
+            ),
             SERVER_SETTINGS_MENU => self.open_server(value, window, cx),
             menu if menu.starts_with("audio-") => {
                 if let Some(p) = &self.audio {
@@ -936,16 +1049,32 @@ impl SettingsView {
             settings_section(
                 l10n.desktop_appearance_layout(),
                 Some(l10n.desktop_ui_font_size_hint().into()),
-                vec![
-                    setting_row(l10n.desktop_sidebar(), None, sidebar, cx).into_any_element(),
-                    setting_row(l10n.desktop_density(), None, density, cx).into_any_element(),
-                    setting_row(l10n.desktop_ui_font_size(), None, text_size, cx)
-                        .into_any_element(),
-                ],
+                // Off the Mac nothing shows through a translucent sidebar
+                // (`DesignPrefs::for_os`): it is always solid, so no choice.
+                cfg!(target_os = "macos")
+                    .then(|| {
+                        setting_row(l10n.desktop_sidebar(), None, sidebar, cx).into_any_element()
+                    })
+                    .into_iter()
+                    .chain([
+                        setting_row(l10n.desktop_density(), None, density, cx).into_any_element(),
+                        setting_row(l10n.desktop_ui_font_size(), None, text_size, cx)
+                            .into_any_element(),
+                    ])
+                    .collect(),
                 cx,
             )
             .into_any_element(),
         ]
+        .into_iter()
+        // The Open WebUI account's chat display (bubbles, widescreen, your
+        // name, text direction).
+        .chain(interface::appearance_section(
+            &self.stores.interface,
+            &l10n,
+            cx,
+        ))
+        .collect()
     }
 
     /// The phone's App Language page: the system's language, then each
@@ -992,7 +1121,7 @@ impl SettingsView {
                     .when(on, |d| d.keyboard_control(Ring::Inset(0.), window, cx))
                     .role(gpui_kit::Role::RadioButton)
                     .aria_label(SharedString::from(label.clone()))
-                    .aria_selected(on)
+                    .aria_toggled(gpui_kit::Toggled::from(on))
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
                     // The form spec's row (as every Settings row): 44 pt
@@ -1444,6 +1573,16 @@ impl SettingsView {
         )
         .on_click(|_, window, cx| crate::views::release_notes::show_latest(window, cx))
         .into_any_element();
+        let repository = info.repository_url.clone();
+        let licenses = conduit_components::views::kit::nav_row(
+            "about-licenses",
+            IconName::ScrollText,
+            l10n.open_source_licenses().into(),
+            None,
+            cx,
+        )
+        .on_click(move |_, _, cx| open_licenses(&repository, cx))
+        .into_any_element();
         out.push(
             settings_section(
                 SharedString::default(),
@@ -1457,13 +1596,7 @@ impl SettingsView {
                         Some("github.com/cogwheel0/conduit".into()),
                         info.repository_url.clone(),
                     ),
-                    link(
-                        "about-licenses",
-                        IconName::ScrollText,
-                        l10n.open_source_licenses(),
-                        None,
-                        licenses_url(&info.repository_url),
-                    ),
+                    licenses,
                 ],
                 cx,
             )
@@ -1496,28 +1629,35 @@ impl SettingsView {
         out
     }
 
-    /// About › Updates: Sparkle's check and "check automatically" (release
-    /// bundles only). Releases are stable only, so there is no channel to
-    /// pick.
+    /// About › Updates: the updater's check and "check automatically"
+    /// (release builds only). Releases are stable only, so there is no
+    /// channel to pick. A newer release the Linux notice found, which the
+    /// user installs themselves, turns the check into its download.
     fn updates_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let l10n = cx.l10n().clone();
         let available = crate::updates::available(cx);
+        let status = crate::updates::status(cx);
+        let (subtitle, download) = software_update(available, status.as_ref(), &l10n);
         let mut rows = vec![];
         // The row names the subject, the button keeps the verb.
-        let check = Button::new("check-for-updates", l10n.desktop_check_now())
-            .disabled(!crate::updates::can_check(cx))
-            .on_click(Rc::new(|_, _, cx| crate::updates::check_for_updates(cx)));
+        let check = match download {
+            Some(page) => Button::new("download-update", l10n.download())
+                .on_click(Rc::new(move |_, _, cx| cx.open_url(&page))),
+            None => Button::new("check-for-updates", l10n.desktop_check_now())
+                .disabled(!crate::updates::can_check(cx))
+                .on_click(Rc::new(|_, _, cx| crate::updates::check_for_updates(cx))),
+        };
         rows.push(
             setting_row(
                 l10n.desktop_software_update(),
-                (!available).then(|| l10n.desktop_updates_unavailable().into()),
+                subtitle.map(Into::into),
                 check,
                 cx,
             )
             .into_any_element(),
         );
         if let Some(on) = crate::updates::automatic_checks(cx) {
-            // Sparkle keeps this one; redraw to show what it now says.
+            // The updater keeps this one; redraw to show what it now says.
             let view = cx.entity().downgrade();
             let auto = Switch::new(
                 "automatic-update-checks",
@@ -1780,7 +1920,10 @@ impl SettingsView {
                     if several {
                         l10n.accounts_sign_out_confirm_message()
                     } else {
-                        l10n.desktop_sign_out_last_footer()
+                        crate::l10n::mac_or_pc(
+                            l10n.desktop_sign_out_last_footer(),
+                            l10n.desktop_sign_out_last_footer_pc(),
+                        )
                     },
                     cx,
                 ))
@@ -1795,7 +1938,7 @@ impl SettingsView {
         let l10n = cx.l10n().clone();
         let spec = SheetSpec::new(
             l10n.desktop_sign_out_all_title(),
-            l10n.desktop_sign_out_all_message(),
+            sign_out_all_message(&l10n),
             l10n.accounts_sign_out_all(),
             l10n.cancel(),
         )
@@ -1828,7 +1971,7 @@ impl SettingsView {
                                     window,
                                     SheetSpec::new(
                                         l10n.desktop_reply_in_progress(),
-                                        l10n.desktop_sign_out_all_message(),
+                                        sign_out_all_message(&l10n),
                                         l10n.desktop_sign_out_anyway(),
                                         l10n.cancel(),
                                     )
@@ -1876,7 +2019,12 @@ impl SettingsView {
     /// Settings › Hermes ([`hermes`]): the switch, the connections, and
     /// the connection in use's status, schedules, catalog and MCP servers.
     fn hermes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        hermes::sections(&self.stores, window, cx)
+        let stores = self.stores.clone();
+        let fields = self
+            .hermes_agent
+            .get_or_insert_with(|| cx.new(|cx| hermes_agent::AgentFields::new(stores, window, cx)))
+            .clone();
+        hermes::sections(&self.stores, &fields, window, cx)
     }
 
     fn desktop(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1967,15 +2115,19 @@ impl SettingsView {
             settings_section(
                 l10n.desktop_menu_bar_section(),
                 None,
-                vec![
-                    setting_row(
-                        l10n.desktop_close_to_menu_bar(),
-                        Some(l10n.desktop_close_to_menu_bar_description().into()),
-                        close,
-                        cx,
-                    )
-                    .into_any_element(),
-                    if login_unavailable {
+                // Windows and Linux have no menu-bar item to close to.
+                cfg!(target_os = "macos")
+                    .then(|| {
+                        setting_row(
+                            l10n.desktop_close_to_menu_bar(),
+                            Some(l10n.desktop_close_to_menu_bar_description().into()),
+                            close,
+                            cx,
+                        )
+                        .into_any_element()
+                    })
+                    .into_iter()
+                    .chain([if login_unavailable {
                         warning_row(
                             l10n.desktop_launch_at_login(),
                             login_hint,
@@ -1991,8 +2143,8 @@ impl SettingsView {
                             cx,
                         )
                         .into_any_element()
-                    },
-                ],
+                    }])
+                    .collect(),
                 cx,
             )
             .into_any_element(),
@@ -2058,7 +2210,7 @@ impl SettingsView {
                     let l10n = cx.l10n().clone();
                     let spec = SheetSpec::new(
                         l10n.desktop_clear_local_data_confirm_title(),
-                        l10n.desktop_clear_local_data_confirm_body(),
+                        clear_local_data_body(&l10n),
                         l10n.desktop_clear_local_data_confirm(),
                         l10n.cancel(),
                     )
@@ -2082,7 +2234,7 @@ impl SettingsView {
                 vec![
                     setting_row(
                         l10n.desktop_local_data(),
-                        Some(l10n.desktop_clear_local_data_hint().into()),
+                        Some(clear_local_data_hint(&l10n).into()),
                         Button::new("clear-local-data", l10n.desktop_clear_ellipsis())
                             .danger()
                             .disabled(!can_clear)
@@ -2103,9 +2255,7 @@ impl SettingsView {
                     // The row names what is made; the button, what it does.
                     setting_row(
                         l10n.desktop_diagnostic_report(),
-                        Some(
-                            state.unwrap_or_else(|| l10n.desktop_export_diagnostics_hint().into()),
-                        ),
+                        Some(state.unwrap_or_else(|| export_diagnostics_hint(&l10n).into())),
                         Button::new("export-diagnostics", l10n.desktop_export_ellipsis())
                             .icon(IconName::Download)
                             .disabled(!connected || exporting)
@@ -2142,22 +2292,22 @@ impl SettingsView {
     }
 }
 
-/// The open-source notices: the copy this bundle carries, or, for a build
-/// that has none (a dev build), the repository's page on how they are made.
-fn licenses_url(repository: &str) -> String {
-    let bundled = std::env::current_exe()
+/// Opens the open-source notices: the copy this install carries (the Mac's
+/// bundle, the Windows install folder, the Linux package's), in the system's
+/// plain-text app ([`crate::shell::notices`]); or, for a build that has none
+/// (a dev build), the repository's page on how they are made.
+fn open_licenses(repository: &str, cx: &mut App) {
+    let installed = std::env::current_exe()
         .ok()
-        .and_then(|exe| {
-            exe.parent()
-                .map(|d| d.join("../Resources/THIRD_PARTY_NOTICES.md"))
-        })
-        .filter(|p| p.is_file());
-    match bundled.and_then(|p| p.canonicalize().ok()) {
-        Some(path) => format!("file://{}", path.display()),
+        .and_then(|exe| conduit_daemon::paths::packaged_notices(&exe));
+    match installed {
+        Some(notices) => crate::shell::notices::open(notices, cx),
         None if !repository.is_empty() => {
-            format!("{repository}/blob/main/desktop/packaging/notices/README.md")
+            cx.open_url(&format!(
+                "{repository}/blob/main/desktop/packaging/notices/README.md"
+            ));
         }
-        None => String::new(),
+        None => {}
     }
 }
 
@@ -2469,9 +2619,61 @@ fn pane_fade(switched: Option<std::time::Instant>, now: std::time::Instant) -> f
     specs::CROSSFADE.curve.sample(t)
 }
 
+/// About › Software Update for what the updater says: the row's subtitle,
+/// and the page of a newer release when its button downloads it.
+fn software_update(
+    available: bool,
+    status: Option<&crate::updates::Status>,
+    l10n: &L10n,
+) -> (Option<String>, Option<String>) {
+    use crate::updates::Status;
+    match (available, status) {
+        (false, _) => (Some(l10n.desktop_updates_unavailable()), None),
+        (true, Some(Status::Available(found))) => (
+            Some(l10n.desktop_update_available(&found.version)),
+            Some(found.page.clone()),
+        ),
+        (true, Some(Status::UpToDate)) => (Some(l10n.desktop_update_up_to_date()), None),
+        (true, Some(Status::Failed)) => (Some(l10n.desktop_update_check_failed()), None),
+        (true, None) => (None, None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{helper_version, middle_truncate, pane_fade};
+    use super::{helper_version, middle_truncate, pane_fade, software_update};
+    use crate::l10n::L10n;
+    use crate::updates::{Found, Status};
+
+    #[test]
+    fn about_says_what_the_update_check_came_to() {
+        let en = L10n::new("en");
+        let found = Found {
+            version: "1.3.0".into(),
+            page: "https://example.org/releases/tag/desktop-v1.3.0".into(),
+        };
+        let available = Status::Available(found.clone());
+        assert_eq!(
+            software_update(false, None, &en),
+            (Some("Updates come with the installed app.".into()), None)
+        );
+        assert_eq!(software_update(true, None, &en), (None, None));
+        assert_eq!(
+            software_update(true, Some(&available), &en),
+            (Some("Conduit 1.3.0 is available.".into()), Some(found.page))
+        );
+        assert_eq!(
+            software_update(true, Some(&Status::UpToDate), &en),
+            (Some("Conduit is up to date.".into()), None)
+        );
+        assert_eq!(
+            software_update(true, Some(&Status::Failed), &en),
+            (
+                Some("Couldn't check for updates. Try again later.".into()),
+                None
+            )
+        );
+    }
 
     #[test]
     fn the_helper_shows_its_protocol_as_a_build() {
@@ -2540,11 +2742,187 @@ mod language_tests {
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    /// The account's Interface settings are read again when Settings opens
+    /// and each time a pane showing them is shown: a change made on the
+    /// web or the phone shows without opening Chat first.
+    #[gpui_kit::test]
+    fn the_interface_settings_are_read_when_a_pane_showing_them_is_shown(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::SettingsInterface>(conduit_protocol::InterfaceSettingsDto {
+            available: true,
+            ..Default::default()
+        });
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, s, Tab::Language, window, cx)
+        });
+        vcx.run_until_parked();
+        let reads = || daemon.calls::<methods::SettingsInterface>().len();
+        assert_eq!(reads(), 1, "not read as Settings opened");
+        view.update(vcx, |v, cx| v.show_tab(Tab::Appearance, cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 2, "not read as Appearance showed");
+        view.update(vcx, |v, cx| v.show_tab(Tab::Audio, cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 3, "not read as Audio showed");
+        view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 3);
+    }
+
+    /// The gateway's settings are read each time Settings › Hermes Agent
+    /// comes to be shown (the window opening on it, or a switch to it), not
+    /// on every draw; a change still out across a reopen is left alone.
+    #[gpui_kit::test]
+    fn hermes_agent_settings_are_read_each_time_the_tab_is_shown(cx: &mut TestAppContext) {
+        use conduit_protocol::{
+            HermesConnections, HermesSettingChange, HermesSettingDto, HermesSettingOutcome,
+            HermesSettingValueDto, HermesSettingsDto, methods,
+        };
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings_of = |timeout: i64, checkpoints: bool| HermesSettingsDto {
+            available: true,
+            settings: vec![
+                HermesSettingDto {
+                    key: "approvals.timeout".into(),
+                    value: HermesSettingValueDto {
+                        number: Some(timeout),
+                        ..Default::default()
+                    },
+                    choices: vec![],
+                },
+                HermesSettingDto {
+                    key: "checkpoints.enabled".into(),
+                    value: HermesSettingValueDto {
+                        flag: Some(checkpoints),
+                        ..Default::default()
+                    },
+                    choices: vec![],
+                },
+            ],
+        };
+        daemon.returns::<methods::HermesGatewaySettingsGet>(settings_of(300, false));
+        let list: HermesConnections = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "activeId": "a",
+            "connection": "0a1b2c3d:a",
+            "connections": [{"id": "a", "name": "Potting shed",
+                "baseUrl": "http://127.0.0.1:20401", "mode": "desktop", "active": true}],
+        }))
+        .unwrap();
+        stores.hermes_admin.update(cx, |a, cx| {
+            a.adopt_connections(list, cx);
+            a.refresh_agent_settings(cx);
+        });
+        cx.run_until_parked();
+        let reads = || daemon.calls::<methods::HermesGatewaySettingsGet>().len();
+        assert_eq!(reads(), 1);
+
+        // A change is out; the gateway's other value changes elsewhere.
+        let held = daemon.hold::<methods::HermesGatewaySettingsSet>();
+        daemon.returns::<methods::HermesGatewaySettingsSet>(HermesSettingChange {
+            outcome: HermesSettingOutcome::Made,
+            reason: None,
+            setting: None,
+        });
+        stores.hermes_admin.update(cx, |a, cx| {
+            let opened = a.opened();
+            let flag = |on| HermesSettingValueDto {
+                flag: Some(on),
+                ..Default::default()
+            };
+            a.change_agent_setting(&opened, "checkpoints.enabled", flag(true), flag(false), cx);
+        });
+        daemon.returns::<methods::HermesGatewaySettingsGet>(settings_of(120, false));
+
+        // Settings opens on Hermes Agent: read once, not on every draw.
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, s, Tab::Hermes, window, cx)
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 2, "not read once as the tab was shown");
+        let timeout = stores.hermes_admin.read_with(vcx, |a, _| {
+            a.agent.field("approvals.timeout").unwrap().value.number
+        });
+        assert_eq!(timeout, Some(120));
+        assert!(
+            stores
+                .hermes_admin
+                .read_with(vcx, |a, _| a.agent.busy("checkpoints.enabled")),
+            "the read freed a change still out"
+        );
+
+        // Switching away and back reads again.
+        view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Hermes, cx));
+        vcx.run_until_parked();
+        assert_eq!(reads(), 3, "not read as the tab was shown again");
+        drop(held);
+        vcx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn leaving_profile_drops_the_api_key_pane(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list};
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, s, Tab::Profile, window, cx)
+        });
+        let profile = view.update_in(vcx, |v, window, cx| v.profile_pane(window, cx));
+        profile.update_in(vcx, |p, window, cx| {
+            let stores = stores.clone();
+            p.security =
+                Some(cx.new(|cx| {
+                    super::account_security::AccountSecurityPane::new(stores, window, cx)
+                }));
+        });
+        view.update(vcx, |v, cx| v.show_tab(Tab::Appearance, cx));
+        vcx.run_until_parked();
+        assert!(
+            profile.read_with(vcx, |p, _| p.security.is_none()),
+            "the key outlives the tab"
+        );
+    }
+
     #[gpui_kit::test]
     fn another_account_starts_the_account_panes_over(cx: &mut TestAppContext) {
         use crate::stores::accounts::tests::{account, list};
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-panes-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2629,8 +3007,8 @@ mod language_tests {
                 "unreadable",
             ))
         });
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-notify-tab-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2664,8 +3042,8 @@ mod language_tests {
     #[gpui_kit::test]
     fn a_settings_window_with_nothing_focused_takes_focus_back(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-settings-blur-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             Stores::for_test(daemon.rpc(), &scratch, cx)
@@ -2685,7 +3063,8 @@ mod language_tests {
     #[gpui_kit::test]
     fn the_languages_are_one_keyboard_stop_whose_arrows_choose(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let scratch = std::env::temp_dir().join(format!("conduit-language-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let chosen: Rc<RefCell<Vec<Option<String>>>> = Rc::default();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
@@ -2722,8 +3101,8 @@ mod language_tests {
         use crate::menus::appkit_enables;
         use crate::prefs::TEXT_SIZE_MAX;
         let daemon = FakeDaemon::new();
-        let scratch =
-            std::env::temp_dir().join(format!("conduit-settings-menus-{}", std::process::id()));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
         let stores = cx.update(|cx| {
             crate::views::test_globals(cx);
             crate::register_actions(cx);

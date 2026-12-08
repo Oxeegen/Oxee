@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::{Priority, live_text};
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::kit::{Button, IconButton, icon_tile};
@@ -177,7 +178,7 @@ pub fn listening_controls(
                 .text_size(px(m.small))
                 .text_color(r.text_subtle)
                 // Digits that do not jitter as they count.
-                .font_family(conduit_components::theme::MONO_FONT)
+                .font_family(conduit_components::theme::mono_font())
                 .child(SharedString::from(clock(store.elapsed()))),
         )
         .child(meter(store.level, &t))
@@ -328,7 +329,7 @@ pub fn notice_banner(
         actions.push(
             Button::new(
                 "dictation-system-settings",
-                l10n.desktop_open_system_settings(),
+                crate::stores::dictation::open_settings_label(&l10n),
             )
             .on_click(Rc::new(move |_, _, cx| cx.open_url(url)))
             .into_any_element(),
@@ -396,10 +397,13 @@ pub fn notice_banner(
             store.update(cx, |s, cx| s.dismiss_notice(cx))
         }))
     };
+    let said = SharedString::from(notice_text(notice, &l10n));
     div()
         .id("dictation-notice")
         .role(Role::Alert)
-        .aria_label(SharedString::from(notice_text(notice, &l10n)))
+        .aria_label(said.clone())
+        // An alert alone is silent: the words are heard as it appears.
+        .child(live_text("live", Some(said), Priority::High))
         .mx(px(6.))
         .p(px(10.))
         .flex()

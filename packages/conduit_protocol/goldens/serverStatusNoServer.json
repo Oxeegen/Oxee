@@ -8,6 +8,8 @@
     "calendar": false,
     "automations": false,
     "scheduledTasks": false,
+    "adminPanel": false,
+    "adminGroups": false,
     "hermesOnly": false,
     "workspaceModels": false,
     "workspaceKnowledge": false,
@@ -18,6 +20,7 @@
     "webhooks": false,
     "memories": false,
     "codeInterpreter": false,
+    "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
     "directConnections": false,
@@ -31,7 +34,8 @@
     "branchNavigation": false,
     "messageRating": false,
     "tags": false,
-    "bulkSelection": false
+    "bulkSelection": false,
+    "notOffered": []
   },
   "reachability": "unknown",
   "isVersionSupported": true,

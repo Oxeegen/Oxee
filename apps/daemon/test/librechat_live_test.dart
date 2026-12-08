@@ -15,9 +15,10 @@ import 'package:conduitd/conduitd.dart';
 import 'package:test/test.dart';
 
 import 'support/local_librechat.dart';
-import 'support/local_owui.dart';
+import '../../../packages/conduit_services/test/support/local_owui.dart';
 import 'support/null_sink.dart';
-import 'support/window.dart';
+import 'support/runtime.dart';
+import '../../../packages/conduit_services/test/support/window.dart';
 
 /// Drives the daemon's LibreChat support against the fake LibreChat server
 /// (`tool/local_librechat/librechat.sh start`), with its invented accounts.
@@ -58,11 +59,7 @@ void main() {
         final log = logPath == null
             ? DaemonLog(level: 'error', sink: NullSink())
             : DaemonLog(level: 'debug', sink: File(logPath).openWrite());
-        runtime = await CoreRuntime.start(
-          config: config,
-          directories: DaemonDirectories.create(temporary.path),
-          log: log,
-        );
+        runtime = await startTestRuntime(temporary, config: config);
         if (logPath != null) DebugLogger.sink = DaemonLogSink(log);
         events = EventBus();
         uiRequests = UiRequestsService(events);

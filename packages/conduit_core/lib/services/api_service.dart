@@ -5,12 +5,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:http_parser/http_parser.dart';
 import 'package:uuid/uuid.dart';
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 
+import 'package:conduit_core/admin/openwebui_admin_groups.dart';
+import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/features/integrations/personal_connection_edits.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 
@@ -28,6 +31,8 @@ import 'package:conduit_core/models/browser_sign_in_config.dart'
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
+import 'package:conduit_core/models/folder_overview.dart';
+import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/knowledge_base.dart';
 import 'package:conduit_core/models/knowledge_base_file.dart';
 import 'package:conduit_core/models/model.dart';
@@ -35,6 +40,7 @@ import 'package:conduit_core/models/model_controls.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/oauth_login_probe.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:conduit_core/models/openwebui_compaction.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/models/prompt.dart';
 import 'package:conduit_core/models/server_about_info.dart';
@@ -62,12 +68,14 @@ import 'package:conduit_core/features/push/services/openwebui_push_backend.dart'
 import 'package:conduit_core/features/workspace/services/workspace_model_avatar_source.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/auth/openwebui_account_security.dart';
 import 'package:conduit_core/auth/openwebui_two_step.dart';
+import 'package:conduit_core/auth/openwebui_user_variables.dart';
 
 import 'package:conduit_core/error/api_error_interceptor.dart';
 
 import 'package:conduit_core/sync/sync_api_client.dart'
-    show SyncRejectedException, SyncTerminalException;
+    show ChatFolderGoneException, SyncRejectedException, SyncTerminalException;
 // Tool-call details are parsed in the UI layer to render collapsible blocks
 import 'package:conduit_core/services/connectivity_service.dart';
 
@@ -98,6 +106,9 @@ export 'package:conduit_core/network/io/public_health_probe.dart'
         isPublicHealthRedirectAddress,
         isPublicHealthRedirectAddressWithNat64DiscoveryForTest,
         requestUsesServerConnectivityOrigin;
+part 'api_service_admin_users.dart';
+part 'api_service_admin_groups.dart';
+part 'api_service_admin_settings.dart';
 part 'api_service_auth.dart';
 part 'api_service_automations.dart';
 part 'api_service_base.dart';
@@ -108,6 +119,7 @@ part 'api_service_chat_data_controls.dart';
 part 'api_service_chat_lists.dart';
 part 'api_service_chats.dart';
 part 'api_service_chats_raw.dart';
+part 'api_service_code_execution.dart';
 part 'api_service_evaluations.dart';
 part 'api_service_files.dart';
 part 'api_service_folders_tags.dart';
@@ -354,7 +366,11 @@ class ApiService extends _ApiServiceBase
         _ResourceGrantsApi,
         _UserSettingsApi,
         _MediaRetrievalApi,
-        _EvaluationsApi {
+        _EvaluationsApi,
+        _CodeExecutionApi,
+        _AdminUsersApi,
+        _AdminGroupsApi,
+        _AdminSettingsApi {
   ApiService({
     required super.serverConfig,
     required super.workerManager,

@@ -145,6 +145,7 @@ fn chat_value() -> Value {
                 format!("Question {i}: how long is a day on moon {i}?")
             };
             ChatMessageDto {
+                context_summary: None,
                 sibling_ids: vec![],
                 parent_id: None,
                 slot: None,
@@ -165,6 +166,7 @@ fn chat_value() -> Value {
                 usage: None,
                 rating: None,
                 files: vec![],
+                artifacts: vec![],
                 blocks: if assistant {
                     vec![text_block(content)]
                 } else {
@@ -172,18 +174,24 @@ fn chat_value() -> Value {
                 },
                 queued: None,
                 held: false,
+                server_rows: vec![],
             }
         })
         .collect();
     serde_json::to_value(ChatResult {
         chat: Some(ChatDetail {
+            has_older: false,
             hermes: None,
+            shared_link: None,
             abilities: Default::default(),
             temporary: false,
             share_id: None,
             read_only: false,
             summary: ChatSummary {
                 unread: false,
+                on_device: false,
+                answering: false,
+                awaiting_approval: false,
                 read_only: false,
                 id: "fixture".into(),
                 title: "A long synthetic chat".into(),
@@ -356,7 +364,7 @@ impl Render for FixtureChat {
             .flex_col()
             .bg(t.roles.content)
             .text_color(t.roles.text)
-            .font_family(conduit_components::theme::UI_FONT)
+            .font_family(conduit_components::theme::ui_font())
             .relative()
             .child(div().h(px(cw::TOOLBAR_HEIGHT)).flex_none())
             .child(self.transcript.clone())
@@ -405,6 +413,7 @@ fn ticker(store: Entity<ChatStore>, cx: &mut App) {
             let event = Event::TurnBlocks(TurnBlocks {
                 chat_id: "fixture".into(),
                 message_id: "live".into(),
+                artifacts: vec![],
                 blocks: vec![text_block(markdown)],
                 tasks: None,
             });
@@ -524,6 +533,7 @@ pub fn run(
         let event = Event::TurnBlocks(TurnBlocks {
             chat_id: "fixture".into(),
             message_id: "live".into(),
+            artifacts: vec![],
             blocks: vec![text_block("The answer, *finished*.".into())],
             tasks: None,
         });
@@ -705,6 +715,7 @@ fn shots_run(
                 let event = Event::TurnBlocks(TurnBlocks {
                     chat_id: "fixture".into(),
                     message_id: "live".into(),
+                    artifacts: vec![],
                     blocks: vec![text_block(answer[..revealed].to_string())],
                     tasks: None,
                 });
@@ -747,12 +758,10 @@ fn shots_run(
 
 /// Whether `--chat-fixture` was asked for: `(mode, shots)`.
 pub fn requested(args: &[String]) -> Option<(String, Option<PathBuf>)> {
-    let at = args.iter().position(|a| a == "--chat-fixture")?;
-    let mode = args.get(at + 1).cloned().unwrap_or_else(|| "a11y".into());
-    let shots = args
-        .iter()
-        .position(|a| a == "--shots")
-        .and_then(|i| args.get(i + 1))
-        .map(PathBuf::from);
+    if !crate::scripted::has(args, "--chat-fixture") {
+        return None;
+    }
+    let mode = crate::scripted::value(args, "--chat-fixture").unwrap_or_else(|| "a11y".into());
+    let shots = crate::scripted::value(args, "--shots").map(PathBuf::from);
     Some((mode, shots))
 }

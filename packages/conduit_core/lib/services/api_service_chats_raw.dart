@@ -142,6 +142,81 @@ mixin _ChatsRawApi on _ApiServiceBase {
     return map;
   }
 
+  /// POST `/api/v1/chats/{id}/clone` body `{}` -- the raw `ChatResponse` of
+  /// a copy of the whole chat ("Clone of …", every branch, in the same
+  /// folder), as Open WebUI's Clone makes it.
+  ///
+  /// Sent exactly once, with the [authSnapshot] the caller captured. Every HTTP
+  /// failure is rethrown for the caller to classify, as [forkChatRaw]'s are
+  /// (403 no `chat.import`, 401 not the account's chat).
+  Future<Map<String, dynamic>> cloneChatRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    DebugLogger.log('clone-raw', scope: 'api/chat', data: {'id': id});
+    final response = await _dio.post(
+      '/api/v1/chats/$id/clone',
+      data: const <String, dynamic>{},
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    );
+    final map = await _decodeChatEnvelopeResponse(
+      response.data,
+      'cloneChatRaw $id',
+    );
+    if (map['id'] is! String || (map['id'] as String).isEmpty) {
+      throw FormatException('cloneChatRaw $id: response without a chat id');
+    }
+    return map;
+  }
+
+  /// GET `/api/v1/chats/share/{shareId}` -- the raw shared chat a `/s/{id}`
+  /// link shows (Open WebUI's `ChatAccessResponse`): its snapshot, or the
+  /// live chat when its share continues it and the account may write there
+  /// (`write_access`). Failures are rethrown (401 for a share the account
+  /// may not read, or none).
+  Future<Map<String, dynamic>> getSharedChatRaw(
+    String shareId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final response = await _dio.get(
+      '/api/v1/chats/share/${Uri.encodeComponent(shareId)}',
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    );
+    return _decodeChatEnvelopeResponse(response.data, 'getSharedChatRaw');
+  }
+
+  /// POST `/api/v1/chats/{shareId}/clone/shared` -- the raw `ChatResponse`
+  /// of a copy of a shared chat in the account's own chats ("Clone of …"),
+  /// as Open WebUI's Clone Chat makes it. Sent once; needs `chat.import`.
+  Future<Map<String, dynamic>> cloneSharedChatRaw(
+    String shareId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    DebugLogger.log('clone-shared-raw', scope: 'api/chat');
+    final response = await _dio.post(
+      '/api/v1/chats/${Uri.encodeComponent(shareId)}/clone/shared',
+      data: const <String, dynamic>{},
+      options: _withAuthSnapshot(
+        Options(responseType: ResponseType.bytes),
+        authSnapshot,
+      ),
+    );
+    final map = await _decodeChatEnvelopeResponse(
+      response.data,
+      'cloneSharedChatRaw',
+    );
+    if (map['id'] is! String || (map['id'] as String).isEmpty) {
+      throw const FormatException('cloneSharedChatRaw: no chat id');
+    }
+    return map;
+  }
+
   /// Decodes a `ChatResponse` body, off the UI isolate when it is large. Throws
   /// [FormatException] unless the body is a JSON object.
   Future<Map<String, dynamic>> _decodeChatEnvelopeResponse(
@@ -198,6 +273,9 @@ mixin _ChatsRawApi on _ApiServiceBase {
       return _requireResponseMap(response.data, 'createChatRaw');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
+      if (code == 404 && folderId != null) {
+        throw ChatFolderGoneException(folderId);
+      }
       if ((code == 401 || code == 403) &&
           _refusedCurrentSession(authSnapshot)) {
         throw SyncTerminalException(
@@ -240,8 +318,9 @@ mixin _ChatsRawApi on _ApiServiceBase {
     }
   }
 
-  /// GET `/api/tasks/chat/{id}`: the tasks the session's account runs in
-  /// chat [chatId], as Open WebUI lists them (only that account's). Throws
+  /// GET `/api/tasks/chat/{id}` (`/api/v1/chats/{id}/runs` from Open WebUI
+  /// 0.14.0): the tasks the session's account runs in chat [chatId], as
+  /// Open WebUI lists them (only that account's). Throws
   /// [FormatException] for an answer that is not such a list, and
   /// [SyncTerminalException] for 401/403.
   Future<List<String>> getChatTaskIdsRaw(
@@ -250,7 +329,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
   }) async {
     try {
       final response = await _dio.get(
-        '/api/tasks/chat/${Uri.encodeComponent(chatId)}',
+        await _chatRunsPath(Uri.encodeComponent(chatId)),
         options: _withAuthSnapshot(Options(), authSnapshot),
       );
       return _chatTaskIds(response.data, chatId);
@@ -267,7 +346,8 @@ mixin _ChatsRawApi on _ApiServiceBase {
     }
   }
 
-  /// POST `/api/tasks/chat/{id}/stop`. With none of the account's tasks
+  /// POST `/api/tasks/chat/{id}/stop` (`/api/v1/chats/{id}/runs/cancel` from
+  /// Open WebUI 0.14.0). With none of the account's tasks
   /// running there, Open WebUI marks each of the account's answers in the
   /// chat that it holds as not done as done, keeping the text it stored.
   /// 401/403 -> [SyncTerminalException].
@@ -277,7 +357,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
   }) async {
     try {
       await _dio.post(
-        '/api/tasks/chat/${Uri.encodeComponent(chatId)}/stop',
+        _chatRunsCancelPath(Uri.encodeComponent(chatId)),
         options: _withAuthSnapshot(Options(), authSnapshot),
       );
     } on DioException catch (e) {
@@ -434,10 +514,10 @@ mixin _ChatsRawApi on _ApiServiceBase {
 
   /// DELETE `/api/v1/folders/{id}?delete_contents=<flag>`.
   ///
-  /// Distinct from [deleteFolder] (which omits the param and gets the
-  /// DESTRUCTIVE server default `true`). Sync-driven deletes pass `false` so
-  /// contained chats are re-parented to root, not deleted (verified
-  /// `routers/folders.py:delete_folder_by_id`).
+  /// The flag is always sent: left out, the server's DESTRUCTIVE default
+  /// `true` deletes every chat and note in the folder and its subfolders.
+  /// Conduit passes `false` so contained chats are re-parented to root, not
+  /// deleted (verified `routers/folders.py:delete_folder_by_id`).
   /// Returns `true` on success; `false` on 404 (already gone); 401/403 ->
   /// [SyncTerminalException].
   Future<bool> deleteFolderRaw(String id, {bool deleteContents = false}) async {
@@ -462,10 +542,11 @@ mixin _ChatsRawApi on _ApiServiceBase {
 }
 
 /// The task ids in [data], a chat's task list as Open WebUI answers it
-/// (`{"task_ids": [...]}`). Anything else is no answer: an empty list read
-/// from it would let the chat's stop be asked over a task still running.
+/// (`{"task_ids": [...]}`, or `{"run_ids": [...]}` from 0.14.0). Anything
+/// else is no answer: an empty list read from it would let the chat's stop
+/// be asked over a task still running.
 List<String> _chatTaskIds(Object? data, String chatId) {
-  final ids = data is Map ? data['task_ids'] : null;
+  final ids = data is Map ? data['run_ids'] ?? data['task_ids'] : null;
   if (ids is! List) {
     throw FormatException('no task list for chat $chatId');
   }

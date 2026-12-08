@@ -1281,7 +1281,7 @@
   "@deleteMessagesTitle": {
     "description": "Dialog title asking to confirm deletion of messages."
   },
-  "deleteMessagesMessage": "Delete {count} messages?",
+  "deleteMessagesMessage": "{count, plural, =1{Delete 1 message?} other{Delete {count} messages?}}",
   "@deleteMessagesMessage": {
     "description": "Confirmation prompt asking to delete a number of messages.",
     "placeholders": {
@@ -3531,6 +3531,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "folderMachineOnly": "Only {machine} can be used in this folder",
+  "@folderMachineOnly": {
+    "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "terminalConnectAction": "Connect",
   "@terminalConnectAction": {
     "description": "Button label used to connect to a terminal session."
@@ -3857,7 +3867,7 @@
   "@sharedChatCopied": {
     "description": "Snackbar shown after copying a shared chat URL."
   },
-  "shareSystemSheet": "Share...",
+  "shareSystemSheet": "Share…",
   "@shareSystemSheet": {
     "description": "Button label to open the platform share sheet."
   },
@@ -6513,6 +6523,14 @@
   "@hermesConversationsLoadError": {
     "description": "Error shown when Hermes conversations cannot be loaded."
   },
+  "hermesSearchTitlesOnlyNoServerSearch": "This Oxee Hermes connection can't search inside chats, so only chat titles are searched.",
+  "@hermesSearchTitlesOnlyNoServerSearch": {
+    "description": "Note above Hermes search results when the connection has no full-text chat search, so the search matched chat titles only."
+  },
+  "hermesSearchTitlesOnlyUnreachable": "Oxee Hermes search can't be reached right now, so only the titles of chats already listed are searched.",
+  "@hermesSearchTitlesOnlyUnreachable": {
+    "description": "Note above Hermes search results when the server search could not be reached (offline or failed), so the titles of already loaded chats were matched instead."
+  },
   "hermesSchedulesLoading": "Loading schedules…",
   "@hermesSchedulesLoading": {
     "description": "Status shown while Hermes schedules are loading."
@@ -6885,6 +6903,14 @@
   "hermesNativeSignIn": "Sign In with Oxee Hermes",
   "@hermesNativeSignIn": {
     "description": "Button that starts native Hermes sign-in."
+  },
+  "hermesSwitchToNativeSignIn": "Switch to Sign In with Oxee Hermes",
+  "@hermesSwitchToNativeSignIn": {
+    "description": "Button in a Hermes Desktop Gateway connection that signs in with native Hermes sign-in and then moves the connection off the dashboard sign-in."
+  },
+  "hermesNativeSignInOffer": "This server also offers Sign In with Oxee Hermes, which connects directly instead of through the dashboard page. You sign in once more; this connection's chats and settings stay.",
+  "@hermesNativeSignInOffer": {
+    "description": "Footer under the button that moves a Hermes connection from the dashboard sign-in to native Hermes sign-in, shown when the server supports it."
   },
   "hermesDashboardSignIn": "Open Dashboard Sign-In",
   "@hermesDashboardSignIn": {
@@ -7453,10 +7479,14 @@
   "@voiceBargeIn": {"description":"Setting that allows speech to interrupt a voice response."},
   "voiceBargeInDescription": "Keep listening while the assistant speaks so you can interrupt it.",
   "@voiceBargeInDescription": {"description":"Explains the voice barge-in setting."},
+  "voiceBargeInDeviceOnlyDescription": "Requires on-device speech recognition.",
+  "@voiceBargeInDeviceOnlyDescription": {"description":"Explains that voice barge-in is unavailable while server speech recognition is selected."},
   "voiceCallSpeakerOn": "Turn Speaker On",
   "@voiceCallSpeakerOn": {"description":"Tooltip for routing a voice call through the loudspeaker."},
   "voiceCallSpeakerOff": "Turn Speaker Off",
   "@voiceCallSpeakerOff": {"description":"Tooltip for disabling the loudspeaker during a voice call."},
+  "voiceCallStopSpeaking": "Stop Speaking",
+  "@voiceCallStopSpeaking": {"description":"Tooltip for stopping the assistant's spoken reply during a voice call and returning to listening."},
   "directMcpServersTitle": "MCP Servers",
   "@directMcpServersTitle": {"description":"Section title for Streamable HTTP MCP tool servers used by Direct models."},
   "directMcpEmptyTitle": "No MCP Servers Yet",
@@ -10159,11 +10189,11 @@
   },
   "libreChatDuplicateChat": "Duplicate Chat",
   "@libreChatDuplicateChat": {
-    "description": "Chat menu action that copies a LibreChat chat into a new chat on the server."
+    "description": "Chat menu action that copies a LibreChat or Open WebUI chat into a new chat on the server."
   },
   "libreChatCopyFailed": "Couldn't copy the chat. Check your connection and try again.",
   "@libreChatCopyFailed": {
-    "description": "Shown when branching or duplicating a LibreChat chat fails."
+    "description": "Shown when branching a LibreChat chat, or duplicating a LibreChat or Open WebUI chat, fails."
   },
   "libreChatMemoryKeyLabel": "Key",
   "@libreChatMemoryKeyLabel": {
@@ -11889,7 +11919,7 @@
   "@hermesShowScheduledRunsDescription": {
     "description": "Explains the Show Scheduled Runs switch in Hermes settings: scheduled agents start a new chat per run, and pinned chats stay listed when it is off."
   },
-  "hermesScheduledRunsHidden": "{count, plural, =1{1 scheduled run hidden} other{{count} scheduled runs hidden}}",
+  "hermesScheduledRunsHidden": "{count, plural, one{1 scheduled run hidden} other{{count} scheduled runs hidden}}",
   "@hermesScheduledRunsHidden": {
     "description": "Row in the Hermes chat list, shown while Show Scheduled Runs is off, saying how many chats that scheduled agents started were left out of the list.",
     "placeholders": {
@@ -12006,5 +12036,230 @@
   "knowledgeBaseEntire": "Entire Knowledge Base",
   "@knowledgeBaseEntire": {
     "description": "Title of the knowledge picker's row, above a knowledge base's files, that attaches the whole base rather than one of its files."
+  },
+  "chatBackendSignInRequired": "Sign in to {backend}, then try again.",
+  "@chatBackendSignInRequired": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because the chat's backend is signed out; the draft stays. {backend} is a product name (Open WebUI, LibreChat or Hermes) and is not translated.",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "LibreChat"
+      }
+    }
+  },
+  "chatBackendHermesNotSetUp": "Oxee Hermes isn't set up. Connect it in Settings → Oxee Hermes, then try again.",
+  "@chatBackendHermesNotSetUp": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is not set up or is turned off; the draft stays."
+  },
+  "chatBackendModelUnavailable": "This model is no longer available. Pick another model, then try again.",
+  "@chatBackendModelUnavailable": {
+    "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
+  },
+  "chatBackendHermesTurnedOff": "Oxee Hermes is turned off. Turn it on in Settings → Oxee Hermes, then try again.",
+  "@chatBackendHermesTurnedOff": {
+    "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."
+  },
+  "toolCallApprovalNeeded": "Tool Approval Needed: {name}",
+  "@toolCallApprovalNeeded": {
+    "description": "Title of a tool call that waits for the user to allow it; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallDenied": "Denied {name}",
+  "@toolCallDenied": {
+    "description": "Title of a tool call the user refused to allow; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallViewResult": "View Result from {name}",
+  "@toolCallViewResult": {
+    "description": "Title of a finished tool call's row in an answer, which opens its result; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallPreparing": "Preparing {name}…",
+  "@toolCallPreparing": {
+    "description": "Title of a tool call's row while the call is being prepared; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallExecuting": "Executing {name}…",
+  "@toolCallExecuting": {
+    "description": "Title of a tool call's row while the tool runs; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallIncomplete": "Incomplete {name}",
+  "@toolCallIncomplete": {
+    "description": "Title of the sheet for a tool call that was cut off before it finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallFailed": "Failed {name}",
+  "@toolCallFailed": {
+    "description": "Title of the sheet for a tool call that failed; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallRunning": "Running {name}…",
+  "@toolCallRunning": {
+    "description": "Title of the sheet for a tool call that is still running; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "toolCallUsed": "Used {name}",
+  "@toolCallUsed": {
+    "description": "Title of the sheet for a tool call that finished; {name} is the tool's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "markdownDetailsUntitled": "Details",
+  "@markdownDetailsUntitled": {
+    "description": "Title of a collapsible details block in an answer that has no summary of its own."
+  },
+  "toolCallInput": "Input",
+  "@toolCallInput": {
+    "description": "Heading over the arguments a tool was called with, in the tool call's sheet."
+  },
+  "toolCallShowAllResult": "Show All ({count} characters)",
+  "@toolCallShowAllResult": {
+    "description": "Button under a long tool result that was cut short, showing the rest; {count} is the result's length in characters.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "toolCallPreviewAfterStreaming": "Preview will be available after streaming completes.",
+  "@toolCallPreviewAfterStreaming": {
+    "description": "Shown in a tool call's sheet in place of its images while the answer is still arriving."
+  },
+  "toolCallEmbeddedOutput": "Embedded Output",
+  "@toolCallEmbeddedOutput": {
+    "description": "Title of the card for a tool's embedded web output before it is loaded."
+  },
+  "toolCallEmbeddedOutputDescription": "Load the embedded output preview on demand.",
+  "@toolCallEmbeddedOutputDescription": {
+    "description": "Text on the card for a tool's embedded web output, saying it loads when the user asks."
+  },
+  "embedPreviewTitle": "Embedded Preview",
+  "@embedPreviewTitle": {
+    "description": "Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it."
+  },
+  "embedPreviewDescription": "Load the embedded preview when you need it.",
+  "@embedPreviewDescription": {
+    "description": "Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks."
+  },
+  "embedLoadFailed": "Unable to load embedded content.",
+  "@embedLoadFailed": {
+    "description": "Shown in place of embedded web content that could not be loaded."
+  },
+  "embedLoadFailedWithStatus": "Unable to load embedded content (HTTP {status}).",
+  "@embedLoadFailedWithStatus": {
+    "description": "Shown in place of embedded web content the server refused; {status} is the HTTP status code.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "htmlPreviewTitle": "HTML Preview",
+  "@htmlPreviewTitle": {
+    "description": "Title of the preview of an HTML code block in an answer."
+  },
+  "svgPreviewTitle": "SVG Preview",
+  "@svgPreviewTitle": {
+    "description": "Title of the preview of an SVG code block in an answer."
+  },
+  "loadSvgPreview": "Load SVG preview",
+  "@loadSvgPreview": {
+    "description": "Button that loads the preview of an SVG code block."
+  },
+  "hermesFilesOnlyInHermesChats": "Oxee Hermes takes files only in its own chats.",
+  "@hermesFilesOnlyInHermesChats": {
+    "description": "Notice when files are attached (picker, camera, photos, paste, share, or a draft sent) for a Hermes model in a chat that is not a Hermes chat of its own, such as an Open WebUI chat: that chat is stored on its server with its files, so the files are refused. 'Hermes' is a product name; keep it."
+  },
+  "hermesFilesOnlyForHermesModels": "Files added for Oxee Hermes go only to Oxee Hermes. Choose an Oxee Hermes model, or remove them.",
+  "@hermesFilesOnlyForHermesModels": {
+    "description": "Notice when files that were added for a Hermes model are sent with another model (one chosen after the files were added, or a comparison): such files go only to Hermes, so the message is refused. 'Hermes' is a product name; keep it."
+  },
+  "labsTitle": "Labs",
+  "@labsTitle": {
+    "description": "Title of the Settings row and page for trying native versions of some screens, shown only in test builds on an iPhone. Short."
+  },
+  "labsArchivedChats": "Native Archived Chats",
+  "@labsArchivedChats": {
+    "description": "Switch on the Labs page in Settings that opens the archived chats as a native iPhone screen instead of expanding them in the sidebar. 'Native' means built with the iPhone's own controls."
+  },
+  "labsFooter": "Try native versions of some screens. They may change or go away. Oxee Hermes sessions keep their own Archived list.",
+  "@labsFooter": {
+    "description": "Footer under the Labs page's switches in Settings: what the page does, that its screens are not final, and that Hermes's archived sessions are not part of the native Archived screen. 'Hermes' is a product name; keep it. 'Archived' is the name of the list, as the sidebar labels it."
+  },
+  "labsChatList": "Native Chat List",
+  "@labsChatList": {
+    "description": "Switch on the Labs page in Settings that makes the sidebar's chat list a native iPhone list in the same drawer. 'Native' means built with the iPhone's own controls."
+  },
+  "labsChatListFooter": "This chat list is new. Its Oxee Hermes history doesn't have Scheduled Agents, Bots, Rooms or Switch Connection yet: turn this off to get them back. While Oxee Hermes is your only backend, the sidebar stays as it is.",
+  "@labsChatListFooter": {
+    "description": "Footer under the Labs page's Native Chat List switch: the native chat list is new; its Hermes history does not yet have the Scheduled Agents tile, the Bots and Rooms sections or the connection switcher (named by their own labels: hermesScheduledAgentsTitle, hermesBotsTitle, hermesRoomsTitle, hermesSwitchConnectionTitle), which turning the switch off brings back; and with Hermes as the only backend the app's own sidebar is kept. 'Hermes' is a product name; keep it."
+  },
+  "chatListSectionExpanded": "Expanded",
+  "@chatListSectionExpanded": {
+    "description": "Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is open and shows its chats. One word."
+  },
+  "chatListSectionCollapsed": "Collapsed",
+  "@chatListSectionCollapsed": {
+    "description": "Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is closed and hides its chats. One word."
+  },
+  "archivedChatsEmpty": "No archived chats",
+  "@archivedChatsEmpty": {
+    "description": "Shown on the native Archived chats screen when no chat is archived, for example after the last one was unarchived."
+  },
+  "chatShowEarlier": "Show earlier",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "chatShowEarlierFailed": "Could not load earlier messages. Try again.",
+  "@chatShowEarlierFailed": {
+    "description": "Notice when loading an older page of a chat's messages failed, shown in place of the loaded page."
+  },
+  "memoryServerOff": "Memories are turned off on this server.",
+  "@memoryServerOff": {
+    "description": "Shown on the Memory page in place of Manage Memories when the Open WebUI server has memories turned off (ENABLE_MEMORIES). Saved memories stay on the server and come back once memories are turned on again."
+  },
+  "ttsVoiceRequiresNetwork": "Requires network",
+  "@ttsVoiceRequiresNetwork": {
+    "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
+  },
+  "voiceCallPowerSaveBlocked": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving or switch Speech to text to Server.",
+  "@voiceCallPowerSaveBlocked": {
+    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
   }
 }

@@ -13,7 +13,8 @@ import 'package:test/test.dart';
 import 'package:web_socket_channel/io.dart';
 
 import 'support/null_sink.dart';
-import 'support/scripted_openai.dart';
+import 'support/runtime.dart';
+import '../../../packages/conduit_services/test/support/scripted_openai.dart';
 
 const String _token = 'cJkVQ1mEo3nT7pZs9YbXwF2gH5LdRaUvNi0KqMtBxCe';
 final String _masterKey = base64.encode(List<int>.filled(32, 7));
@@ -48,11 +49,7 @@ void main() {
     );
     final port = await server.start();
     server.attachCore(
-      await CoreRuntime.start(
-        config: config,
-        directories: directories,
-        log: log,
-      ),
+      await startTestRuntime(tempDir, config: config, directories: directories),
     );
     provider = await ScriptedOpenAi.start();
 
@@ -105,6 +102,9 @@ void main() {
   });
 
   tearDownAll(() async {
+    // Also when the test failed before it stopped the server: one stop,
+    // however many ask.
+    await server.stop();
     await provider.close();
     await tempDir.delete(recursive: true);
   });

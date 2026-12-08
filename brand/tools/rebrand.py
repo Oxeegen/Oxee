@@ -445,6 +445,11 @@ IDENTITY: dict[str, list[tuple[str, str]]] = {
         ("expect(about.repositoryUrl, 'https://github.com/cogwheel0/conduit');",
          "expect(about.repositoryUrl, '" + BRAND["repoUrl"] + "');"),
     ],
+    # MediaService.userAgent is renamed with the other literals.
+    "apps/daemon/test/media_service_test.dart": [
+        ("expect(headers.value(HttpHeaders.userAgentHeader), 'Conduit');",
+         "expect(headers.value(HttpHeaders.userAgentHeader), '" + NAME + "');"),
+    ],
     "lib/features/release_notes/data/release_links.dart": [
         ("'https://play.google.com/store/apps/details?id=" + UPSTREAM_BUNDLE_ID + "'", "'" + BRAND["playStoreUrl"] + "'"),
         ("'https://apps.apple.com/us/app/conduit-open-webui-client/id6749840287?action=write-review'", "'" + BRAND["appStoreReviewUrl"] + "'"),

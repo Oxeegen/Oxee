@@ -590,7 +590,17 @@ impl RenderOnce for Switch {
         if disabled {
             el
         } else {
+            let pressed = self.on_click.clone();
             el.on_click(on_click_or_noop(self.on_click))
+                // A screen reader's toggle or press (UIA's Toggle, AT-SPI's
+                // "click", VoiceOver's press) switches it here. GPUI's own
+                // answer presses the pointer at the node's place on screen,
+                // which missed a switch scrolled into view (A-B1).
+                .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, window, cx| {
+                    if let Some(h) = &pressed {
+                        h(&ClickEvent::default(), window, cx)
+                    }
+                })
                 .keyboard_control(Ring::Outset(9.), window, cx)
         }
     }
@@ -769,7 +779,7 @@ impl RenderOnce for Segmented {
                     .id(ElementId::NamedInteger(self.id.clone(), i as u64))
                     .role(Role::RadioButton)
                     .aria_label(seg.label.clone())
-                    .aria_selected(on)
+                    .aria_toggled(Toggled::from(on))
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
                     // VoiceOver hears the chosen segment while the control
@@ -1204,6 +1214,18 @@ pub fn setting_row(
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
+    setting_row_notes(title, subtitle.into_iter().collect(), control, cx)
+}
+
+/// [`setting_row`] with several notes under the title, each on its own
+/// line (never joined into one string: how two sentences join differs
+/// between languages).
+pub fn setting_row_notes(
+    title: impl Into<SharedString>,
+    notes: Vec<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
     let t = cx.conduit();
     let r = t.roles;
     div()
@@ -1229,14 +1251,12 @@ pub fn setting_row(
                         .text_color(r.text)
                         .child(title.into()),
                 )
-                .when_some(subtitle, |d, s| {
-                    d.child(
-                        div()
-                            .text_size(px(t.metrics.small))
-                            .text_color(r.text_subtle)
-                            .child(s),
-                    )
-                }),
+                .children(notes.into_iter().map(|note| {
+                    div()
+                        .text_size(px(t.metrics.small))
+                        .text_color(r.text_subtle)
+                        .child(note)
+                })),
         )
         .child(control)
 }

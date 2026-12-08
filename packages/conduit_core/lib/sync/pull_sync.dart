@@ -367,6 +367,10 @@ class PullSync {
   /// the merge can tell a copy read before this device stored a turn.
   final _localTurnVersionsAtFetch = Expando<int>();
 
+  /// [ChatsDao.localTitleClock] when each raw response was requested, so
+  /// the merge can tell a copy read before this device wrote the title.
+  final _titleClocksAtFetch = Expando<int>();
+
   /// How many times a pull reads a chat whose copy comes back older than a
   /// push of it, or a turn stored here, which stores none of it
   /// (`ChatMergeWriteResult.staleRead`). Past that the chat waits for the
@@ -384,9 +388,10 @@ class PullSync {
   /// AND the local row is present, clean, body-synced, and stamped at that
   /// exact `updatedAt` — so a re-fetch could only reproduce the merge the
   /// database already holds. Any local divergence (dirty edit, remap,
-  /// stub) falls through to a normal fetch, as does a list envelope whose
-  /// lastReadAt would change the local row's (read-state changes on the
-  /// server do not bump updatedAt; the merge must still see them).
+  /// stub, the server's text a hold waits for) falls through to a normal
+  /// fetch, as does a list envelope whose lastReadAt would change the local
+  /// row's (read-state changes on the server do not bump updatedAt; the
+  /// merge must still see them).
   Future<bool> _canSkipOverlapFetch(_ChangedItem item) async {
     final memo = _fetchMemo;
     if (memo == null || !memo.isConfirmed(item.id, item.updatedAt)) {
@@ -397,6 +402,7 @@ class PullSync {
         local.dirty ||
         local.deleted ||
         !local.bodySynced ||
+        local.heldTextAt != null ||
         local.serverUpdatedAt != item.updatedAt) {
       return false;
     }
@@ -468,6 +474,8 @@ class PullSync {
     // keeps the cycle going for already-collected chats, but success=false
     // freezes the watermark.
     var archivedListFailed = false;
+    // A chat renamed here while the list is read keeps its new title.
+    final titleSince = _db.chatsDao.localTitleClock;
     final archivedChanged = <_ChangedItem>[];
     final archivedChangedIds = <String>{};
     try {
@@ -533,6 +541,7 @@ class PullSync {
               archived: true,
               lastReadAt: item.lastReadAt,
               readStateSince: readStateSince,
+              titleSince: titleSince,
             );
           });
         }
@@ -546,6 +555,19 @@ class PullSync {
           data: {'chatId': item.id},
         );
       }
+    }
+
+    // 3a. A chat held for the server's text that no pull has stored yet is
+    // fetched whatever its date: the watermark may be past it already.
+    for (final held in await _db.chatsDao.chatsAwaitingHeldText()) {
+      changed.putIfAbsent(
+        held.id,
+        () => _ChangedItem(
+          id: held.id,
+          updatedAt: held.serverUpdatedAt,
+          lastReadAt: listedReadStates[held.id],
+        ),
+      );
     }
 
     // 3b. Pins and archives, which Open WebUI 0.13.4 makes without moving a
@@ -616,7 +638,8 @@ class PullSync {
             case _ChatFetch.stale:
               staleFetches++;
             case _ChatFetch.gone:
-              break;
+              // Or every cycle would ask for it again.
+              await _db.chatsDao.forgetHeldText(item.id);
           }
         } catch (error, stackTrace) {
           failedFetches++;
@@ -709,6 +732,7 @@ class PullSync {
     final modelListVersion = _db.chatsDao.modelListVersion(id);
     final pushVersion = _db.chatsDao.pushVersion(id);
     final localTurnVersion = _db.chatsDao.localTurnVersion(id);
+    final titleClock = _db.chatsDao.localTitleClock;
     final generation = _locks.generation;
     final response = await _client.getChatRaw(id);
     if (response != null) {
@@ -716,6 +740,7 @@ class PullSync {
       _modelListVersionsAtFetch[response] = modelListVersion;
       _pushVersionsAtFetch[response] = pushVersion;
       _localTurnVersionsAtFetch[response] = localTurnVersion;
+      _titleClocksAtFetch[response] = titleClock;
       _generationsAtFetch[response] = generation;
     }
     return response;
@@ -957,7 +982,8 @@ class PullSync {
         ? Map<String, dynamic>.from(rawMeta)
         : Map<String, dynamic>.from(previous);
     meta.remove('_conduit_tasks');
-    final tasks = resp['tasks'];
+    // Open WebUI 0.14.0 stores the checklist as `todos`.
+    final tasks = resp['todos'] ?? resp['tasks'];
     final fetchedAt = _taskVersionsAtFetch[resp];
     final hasNewerTaskEvent =
         fetchedAt != null && fetchedAt != _db.chatsDao.taskEventVersion(id);
@@ -997,6 +1023,7 @@ class PullSync {
     // lock we already hold.
     final pushedAtFetch = _pushVersionsAtFetch[resp];
     final turnsAtFetch = _localTurnVersionsAtFetch[resp];
+    final titlesAtFetch = _titleClocksAtFetch[resp];
     final write = await _db.chatsDao.mergeServerChat(
       server: rows,
       shareId: resp['share_id'] is String ? resp['share_id'] as String : null,
@@ -1009,7 +1036,9 @@ class PullSync {
           (pushedAtFetch != null &&
               pushedAtFetch != _db.chatsDao.pushVersion(id)) ||
           (turnsAtFetch != null &&
-              turnsAtFetch != _db.chatsDao.localTurnVersion(id)),
+              turnsAtFetch != _db.chatsDao.localTurnVersion(id)) ||
+          (titlesAtFetch != null &&
+              _db.chatsDao.titleWrittenSince(id, titlesAtFetch)),
     );
 
     // A stored copy stored the checklist events kept for the chat, or a
